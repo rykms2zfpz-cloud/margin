@@ -1,0 +1,110 @@
+# Margin
+
+**A proofreading and revision workbench for novelists and web-serial authors.** Native macOS app, works offline, your manuscript stays plain Markdown files you own.
+
+Margin is built for one job: getting a long story from draft to posted chapter without losing the voice, the continuity, or any earlier version.
+
+![Margin icon](Resources/AppIcon.icns)
+
+## Features
+
+| | |
+|---|---|
+| **Write mode** | A real word processor: write and edit chapters formatted exactly as readers see them — bold, italic, chapter titles and headings, boxed system windows, lists, scene breaks — and Margin saves clean Markdown. Untouched paragraphs are written back byte for byte. Spelling & grammar as you type, smart quotes/dashes (optional), Find & Replace (⌘F / ⌥⌘F), undo, read aloud (⌥⌘R), print / PDF (⌘P), font, size, spacing and line-width settings, typewriter scrolling, focus-paragraph dimming and distraction-free mode (⌘⇧D). Toggle to raw Markdown with ⌘E. |
+| **Search & replace** | Across every chapter, with whole-word, case and regex options; each changed file gets its own history step. |
+| **Style check** | Built-in editing knowledge (filter words, clichés, redundancies, dialogue-tag habits, echoes, rhythm, phone-length paragraphs, typography) that learns from you: every fix raises a check's confidence, every "fine as it is" lowers it — across all your novels and per novel. Only checks Margin is confident you care about are underlined. |
+| **On-device suggestions** | With Apple Intelligence on (macOS 26+), Apple's on-device model suggests line edits for a passage, fed with the style flags and everything Margin has learned about you — including which suggestions you took or refused. Nothing leaves the Mac. |
+| **Schedule & goals** | Posting days, chapters per day, buffer size and the date it runs out, mark-as-posted, daily word goal and streak (your words and Claude's counted separately). |
+| **Track changes** | History shows exactly what changed since any version — added words in green, removed in red — so you can review every edit Claude made. |
+| **EPUB** | Export any range of chapters as an e-book (cover picked up from the novel folder). |
+| **Strike & note hotkeys** | Select text → ⌘⇧X strikes it, ⌘⇧N attaches a note. Marks stay attached even when the text around them changes. |
+| **Similar spots** | Strike a word or phrase and Margin highlights every other form of it across the whole manuscript (glance → glanced, glancing). Offline, using macOS' language engine. |
+| **Rules** | Regex-powered fixes in three modes — *auto*, *suggest* (accept/skip each), *flag*. Write a rule once, apply it to 100 chapters. |
+| **Learns from you** | Fix the same thing twice and Margin offers to make it a rule. Phrases you keep cutting get a dotted underline wherever they appear. |
+| **Voice & tone** | Analyse sample texts (EPUB, PDF, TXT, MD — reference novels or your own best chapters) into a measurable voice profile: sentence rhythm, paragraph shape, dialogue share, adverbs, contractions, punctuation habits, vocabulary richness, emotional tone, POV, tense, British/American spelling. Every chapter gets a 0–100 voice-match score with concrete advice. The profile is also saved as a readable style sheet. |
+| **Story roadmap** | A node graph of the plot, drawn like a ComfyUI workflow: events, setups, characters, places, items and lore as nodes, with wires for *causes / enables / prevents*, *sets up / paid off by* and *who / where / uses*. Laid out in chapter columns; each node links to its passage. Offline continuity checks flag effects before causes, payoffs before setups, characters acting after they died or went missing, setups left open too long, and passages that changed under a node. Claude maps chapters and extends the roadmap whenever it writes — always as proposals you accept or reject. A readable digest (`.margin/ROADMAP.md`) keeps Claude from drifting. |
+| **Never lose an edit** | Margin saves by itself a few seconds after you stop typing, and whenever you quit, close the window or switch apps. A crash-safe copy is written about a second after every change, so even a force-quit or power cut loses at most a second of typing — the next launch recovers it. If a chapter was changed elsewhere while you edited it (by Claude, or by iCloud from another device), Margin merges both, paragraph by paragraph; where both changed the same passage it keeps both versions, overwrites nothing, and — as soon as the Mac is online — asks Claude to reconcile them and explain what it kept. |
+| **Planning** | Corkboard (index cards per chapter + planned cards you drag to reorder), outline table, and beat sheets — Save the Cat, Three-Act, Hero's Journey, Story Circle, Seven-Point and a web-serial progression arc — with drag-and-drop beats. Stored with the story roadmap, so Claude writes from your plan. |
+| **Book: print & e-book** | Print-ready PDF for KDP/IngramSpark (trim sizes, mirrored margins with a page-count-based gutter, justified hyphenated text, chapters on right-hand pages, drop caps, small-caps lead-ins, running heads, page numbers, ornaments, boxed system windows, front & back matter, contents with page numbers) and a matching EPUB 3, in four themes, with a live two-page spread preview. |
+| **Tutorial & Help** | A two-minute tour on first launch (it also asks where your novels should live), and a searchable Help window (⌘?) that explains every feature in plain words. |
+| **History** | Every change is a step you can view and restore — including edits made by other apps or AI assistants. The first version of every file is kept forever. |
+| **Bible health** | Checks your story bible and style guide against the sections professional series authors keep (timeline, glossary, setups & payoffs, progression ledger…) and helps you fill the gaps. Templates included. |
+| **Publish** | One-click copy for Royal Road, Scribble Hub, Wattpad, AO3 — keeps formatting when pasted into their editors. Author's notes, readiness checklist, batch export to upload pages. |
+| **Reader feedback** | Built-in browser for your platform dashboards. Log in yourself, capture reviews and comments, turn them into revision notes. |
+| **Claude inside Margin** | The Claude panel runs Claude Code (bundled with the Claude desktop app) in the novel's folder: work through your notes, map chapters into the roadmap, check a chapter's continuity, write the next chapter, or ask anything. Claude may only read and edit files in that folder — no shell, no web. Every change lands in History. |
+| **Proofreading PDF import** | Import marked-up PDFs (Preview, Books, iPad Markup): strike-throughs, typed notes and handwriting (read on-device) become notes on text that's still there, and teach Margin what you cut and change. Standing lessons live in `.margin/lessons.md`, which Claude and the on-device model read before every edit. |
+| **AI-ready, AI-optional** | All data is plain files in a `.margin` folder. An inbox export hands open notes to an AI assistant (e.g. Claude) in a compact, token-cheap form; its edits are tracked as history steps. |
+
+## Install
+
+1. Download `Margin-x.y.z.dmg` from the [Releases](../../releases) page.
+2. Open it and drag **Margin** into **Applications**.
+3. First launch: because the app isn't notarized by Apple yet, macOS will warn you. Right-click Margin → **Open** → **Open**. (Only needed once.)
+
+Requires macOS 14 Sonoma or later. Apple silicon and Intel.
+
+## Your novel folder
+
+On first launch Margin asks where your novels should live (any folder — local, iCloud Drive, Dropbox, an external drive; change it later in Settings). Create a novel from the start screen, or point Margin at an existing folder per novel. It picks the subfolder with the most `.md` files as the chapter folder (changeable in `.margin/settings.json`); other Markdown files show up as reference & planning documents.
+
+```
+My Novel/
+  Chapters/               Chapter 001 - One.md, …
+  Story Bible.md
+  Style Guide.md
+  .margin/                created by Margin — notes, rules, history, voice profiles
+```
+
+### Markdown conventions
+- `# Title` — chapter title (used as the post title when publishing)
+- `*italic*`, `**bold**`
+- `* * *` on its own line — scene break
+- `> ` blockquote lines — system windows / letters / status screens (exported as a bordered box)
+
+## Keyboard shortcuts
+
+| Keys | Action |
+|---|---|
+| ⌘N | New chapter |
+| ⌘B / ⌘I | Bold / italic |
+| ⌃⌘0–3 | Normal text, chapter title, heading, subheading |
+| ⌃⌘Q / ⌃⌘L | System window (boxed) / bulleted list |
+| ⌘⇧↩ | Scene break |
+| ⌘F / ⌥⌘F | Find / find & replace in chapter |
+| ⌥⌘⇧F | Search all chapters |
+| ⌥⌘R | Read aloud |
+| ⌘⇧D | Distraction-free |
+| ⌘P | Print / save as PDF |
+| ⌘O | Open novel folder |
+| ⌘E | Reader ⇄ Source |
+| ⌘S | Save |
+| ⌘⇧X | Strike through selection (again to remove) |
+| ⌘⇧N | Note on selection |
+| ⌘⇧F | Find similar spots |
+| ⌘⇧R | Scan rules in chapter |
+| ⌘⇧I | Export open notes to the AI inbox |
+| ⌘⇧M | Add selected passage to the story roadmap |
+| ⌘⇧G | Open the story roadmap |
+| ⌥⌘1…0 | Switch side panels (first ten) |
+
+## Build from source
+
+Needs Xcode 16 or later (no other downloads).
+
+```bash
+./build.sh            # local build → build/Margin.app
+./build.sh release    # universal .zip + .dmg in build/
+swift test            # run the test suite
+MARGIN_TEST_NOVEL=/path/to/chapters swift test   # also run the tests that need a real novel
+```
+
+To ship a build without the Gatekeeper warning you need an Apple Developer ID ($99/year):
+`MARGIN_SIGN_ID="Developer ID Application: …" MARGIN_NOTARY_PROFILE=<profile> ./build.sh release`
+
+## Privacy
+
+Margin has no accounts, no analytics and no server. Everything stays in your novel folder. The reader-feedback browser is an ordinary web view: you log in on the platform's own page, and Margin never reads or stores your password.
+
+## Licence
+
+MIT — see [LICENSE](LICENSE). The style baseline includes word lists from [proselint](https://github.com/amperser/proselint) (BSD licence, see `Resources/Baseline/LICENSE-proselint.txt`).
