@@ -6,7 +6,9 @@ struct ContentView: View {
 
     var body: some View {
         Group {
-            if store.root == nil { StartView() } else { workbench }
+            if store.root == nil { StartView() }
+            else if store.setup.map({ !$0.done }) ?? false { NovelSetupView().overlay(alignment: .bottom) { ToastView().padding(.bottom, 30) } }
+            else { workbench }
         }
         .background(Theme.editorBG)
         .preferredColorScheme(.dark)
@@ -32,6 +34,7 @@ struct ContentView: View {
             }
             if !store.focusMode { StatusBar() }
         }
+
         .overlay(alignment: .bottom) { ToastView().padding(.bottom, 40) }
     }
 }
@@ -225,6 +228,7 @@ struct NotesPanel: View {
             SmallButton(title: "Import proofreading PDF…", icon: "doc.richtext") { store.chooseProofreadingPDFs() }
                 .help("Strike-throughs, notes and handwriting from marked-up PDFs become notes here, and Margin learns from them")
         }.padding(12)
+        CanonSection()
         if items.isEmpty { Text("Nothing here yet. Select text in the chapter and press ⌘⇧X or ⌘⇧N.").font(Theme.ui).foregroundStyle(Theme.dim).padding(12) }
         ForEach(items) { a in
             Row(action: {
@@ -693,5 +697,27 @@ struct NoteSheet: View {
                     .disabled(body_.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }.padding(20).frame(width: 480)
+    }
+}
+
+/// Canon check for the open chapter: misspelled names, names nobody introduced, style-sheet spellings, banned words, POV slips.
+struct CanonSection: View {
+    @EnvironmentObject var store: ProjectStore
+    var body: some View {
+        if let p = store.activePath, store.chapters.contains(where: { $0.path == p }) {
+            let hits = store.canonHits(p)
+            if !hits.isEmpty {
+                SectionHeader(title: "Canon check (\(hits.count))")
+                VStack(alignment: .leading, spacing: 5) {
+                    ForEach(Array(hits.prefix(30).enumerated()), id: \.offset) { _, h in
+                        Button { store.jump(to: p, range: h.range) } label: {
+                            Text(h.message).font(Theme.uiSmall).foregroundStyle(h.severity == .error ? Color.orange : Theme.text)
+                                .frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+                        }.buttonStyle(.plain)
+                    }
+                    Text("Checked offline against the bible, glossary and roadmap — highlighted in orange in the text.").font(.system(size: 10)).foregroundStyle(Theme.dim)
+                }.padding(.horizontal, 12).padding(.bottom, 8)
+            }
+        }
     }
 }

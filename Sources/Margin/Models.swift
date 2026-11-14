@@ -178,6 +178,7 @@ enum Overlay: Hashable {
     case style(NSRange, String)
     case codex(NSRange, String)
     case focus(NSRange)
+    case flag(NSRange, String)     // canon check / "not sure" — needs the author's attention
 }
 
 func sha(_ s: String) -> String {

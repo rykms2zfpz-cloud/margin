@@ -136,6 +136,8 @@ extension ProjectStore {
                 self.claudeRunning = false
                 self.scanFiles()
                 self.refreshOnActivate()
+                self.importClaudeFlags()
+                self.canonHitCache = [:]
                 self.toast = "Claude finished — changes are in History; roadmap additions wait in Story Roadmap."
                 onFinish?()
             }
@@ -156,7 +158,7 @@ extension ProjectStore {
     }
 
     var claudeContext: String {
-        "Work in this novel's folder. First read .margin/README.md (how Margin's files work), .margin/ROADMAP.md (story so far — don't contradict it) and .margin/lessons.md (the author's standing editing lessons) if they exist."
+        "Work in this novel's folder. First read .margin/README.md (how Margin's files work), .margin/brief.md (the compact writing brief — use it instead of the full Story Bible and Style Guide, open those only for a missing detail), .margin/ROADMAP.md (story so far — don't contradict it) and .margin/lessons.md (the author's standing editing lessons) if they exist. Never guess silently: anything you're unsure about goes into .margin/flags.json as described in the README."
     }
 }
 

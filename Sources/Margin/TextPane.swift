@@ -311,6 +311,11 @@ struct TextPane: NSViewRepresentable {
                     }
                 case let .focus(x):
                     if let d = r(x) { ts.addAttribute(.backgroundColor, value: Theme.nsSelection, range: d) }
+                case let .flag(x, tip):
+                    if let d = r(x) {
+                        ts.addAttributes([.backgroundColor: NSColor(hex: 0xFF8C00).withAlphaComponent(0.28), .underlineStyle: NSUnderlineStyle.thick.rawValue,
+                                          .underlineColor: NSColor(hex: 0xFF8C00), .toolTip: tip], range: d)
+                    }
                 }
             }
             ts.endEditing()

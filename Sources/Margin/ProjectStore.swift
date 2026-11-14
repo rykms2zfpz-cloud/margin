@@ -168,6 +168,14 @@ final class ProjectStore: ObservableObject {
     @Published var bookResult: PrintResult?
     @Published var planMode = 0
     @Published var showTutorial = !UserDefaults.standard.bool(forKey: "tutorialDone")
+    // New-novel planning session
+    @Published var setup: NovelSetup?
+    @Published var setupBusy = false
+    @Published var setupError: String?
+    var setupProcess: Process?
+    var lastSetupMessage = ""
+    var canonCache: (String, Canon)?
+    var canonHitCache: [String: (String, [CanonHit])] = [:]
     var draftBase: [String: DraftBase] = [:]
     var autosaveWork: [String: DispatchWorkItem] = [:]
     var saveWork: [String: DispatchWorkItem] = [:]
@@ -262,6 +270,9 @@ final class ProjectStore: ObservableObject {
         loadSchedule()
         loadStyle()
         loadBook()
+        loadSetup()
+        canonCache = nil; canonHitCache = [:]
+        importClaudeFlags()
         draftBase = [:]
         loadConflicts()
         recoverJournals()
@@ -755,7 +766,11 @@ final class ProjectStore: ObservableObject {
         var out: [Overlay] = []
         for a in annotations(for: path) where !a.anchor.quote.isEmpty {
             guard let r = a.anchor.resolve(in: ns) else { continue }
+            if a.kind == .note, a.note.hasPrefix("❓") || a.note.hasPrefix("⚠") { out.append(.flag(r, a.note + "  (Notes panel)")); continue }
             out.append(a.kind == .strike ? .strike(r, a.id) : .note(r, a.id))
+        }
+        if chapters.contains(where: { $0.path == path }) {
+            for h in canonHits(path) where NSMaxRange(h.range) <= ns.length { out.append(.flag(h.range, h.message)) }
         }
         for h in similarHits where h.path == path && NSMaxRange(h.range) <= ns.length { out.append(.similar(h.range)) }
         for h in ruleHits where h.path == path && NSMaxRange(h.range) <= ns.length { out.append(.rule(h.range)) }
@@ -878,7 +893,14 @@ final class ProjectStore: ObservableObject {
     | `settings.json` | Voice-meter targets, chapter folder. | the author |
     | `roadmap.json` | The story roadmap: a node graph of plot events, setups and the cast. Schema below. | the author, Claude (as proposals), Margin |
     | `lessons.md` | The author's standing editing lessons (from proofreading rounds). **Read before writing or editing.** | the author, Margin (PDF import) |
+    | `brief.md` | Compact writing brief from the planning session: core, voice, craft, world rules, cast, plan. **Read it instead of the full Story Bible / Style Guide**; open those only for a missing detail. | Margin (read-only) |
+    | `setup.json` | The planning session's decisions (source of the brief and the planning documents). | Margin |
+    | `flags.json` | Things Claude isn't sure about: `[{"path": "<chapter path>", "quote": "<exact text>", "note": "<question>"}]`. Margin turns them into highlighted notes and empties the file. | Claude |
     | `ROADMAP.md` | Compact readable digest of the accepted roadmap: cast & status, open setups, event timeline, warnings. | Margin (read-only) |
+
+    **Never guess silently.** If you are not sure about a fact while writing or editing (something not in `brief.md`, the bible or `ROADMAP.md`,
+    a name, a date, a power level, a rule), write the most plausible version and add an entry to `flags.json` quoting the exact passage —
+    the author sees it highlighted in the draft. Use only names that exist in the brief/bible/roadmap; a new name needs a flag too.
 
     **For Claude:** prefer adding a rule over editing 30 places by hand. Rules in `suggest` mode are reviewed by the author in the app;
     use `auto` only for unambiguous fixes (spellings, punctuation). Margin records your edits to chapter files as history steps automatically.

@@ -139,9 +139,13 @@ struct TutorialView: View {
             title("Start a novel", "Create a new one, or open a folder of Markdown chapters you already have. You can skip this and do it later.")
             HStack {
                 TextField("Novel title", text: $novelName).textFieldStyle(.roundedBorder)
-                Button("Create") { store.createNovel(named: novelName); step += 1 }.disabled(novelName.trimmingCharacters(in: .whitespaces).isEmpty)
+                Button("Start planning") {
+                    let n = novelName
+                    finish()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { store.startNewNovel(named: n) }
+                }.disabled(novelName.trimmingCharacters(in: .whitespaces).isEmpty)
             }
-            Text("Creates a folder with a first chapter, a Story Bible and a Style Guide to fill in.").font(.system(size: 12)).foregroundStyle(.secondary)
+            Text("Creates the novel's folder and plans it with you, brainstorming with Claude one decision at a time, until the Story Bible, Style Guide, Series Plan and roadmap are complete and consistent. Then you start writing.").font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Divider().padding(.vertical, 6)
             Button { store.chooseProject(); if store.root != nil { step += 1 } } label: { Label("Open an existing novel folder…", systemImage: "folder") }
             Text("Margin finds the folder with the most .md files and treats it as your chapters (one file per chapter, e.g. “Chapter 001 - One.md”). Everything else becomes reference material.")
@@ -195,9 +199,11 @@ struct StartView: View {
             Text("Margin").font(.system(size: 34, weight: .light)).foregroundStyle(Theme.text)
             Text("Writing, editing and publishing for novels and web serials").foregroundStyle(Theme.dim)
             HStack {
-                TextField("New novel title", text: $name).textFieldStyle(.roundedBorder).frame(width: 260)
-                Button("Create") { store.createNovel(named: name) }.disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+                TextField("Working title of a new novel", text: $name).textFieldStyle(.roundedBorder).frame(width: 260)
+                    .onSubmit { if !name.trimmingCharacters(in: .whitespaces).isEmpty { store.startNewNovel(named: name) } }
+                Button("Start new novel") { store.startNewNovel(named: name) }.disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
             }
+            Text("Margin plans it with you first — brainstorming with Claude until bible, style guide, plan and roadmap are complete.").font(Theme.uiSmall).foregroundStyle(Theme.dim)
             Button { store.chooseProject() } label: { Label("Open a novel folder…", systemImage: "folder") }.buttonStyle(.plain).foregroundStyle(Theme.rule)
             if let lib = Library.folder {
                 Text("Novels folder: \(lib.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))").font(Theme.uiSmall).foregroundStyle(Theme.dim)

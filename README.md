@@ -10,6 +10,8 @@ Margin is built for one job: getting a long story from draft to posted chapter w
 
 | | |
 |---|---|
+| **Start a new novel** | A guided planning session before the first chapter: brainstorm with Claude one decision at a time — the problem, 1–5 concrete suggestions, and room for your own thoughts (Claude re-asks with new options when your comment changes things). Margin fills the Story Bible, Style Guide and Series Plan and builds the roadmap live. Offline checks after every answer (look-alike or unknown names, POV not in the cast, setups without a real payoff, idle characters, unusable targets) plus Claude's own flags block the finish until a final coherence review comes back clean. Two depths: *Essentials* (bible, style, spine, arc 1, opening chapters) or a *Complete series plan* for multi-million-word serials (scale & word budget, world history, a fixed power ladder, the hidden villain plan and every arc's antagonist, relationship arcs, ending and load-bearing beats, mysteries with truth/clues/reveal arc, every arc, planned fates) — checked for order: clues before reveals, nobody acting after their death, the ladder climbing in arc order. Ends with a compact writing brief (`.margin/brief.md`) so writing chapters costs few tokens. Each turn is a small JSON exchange with no tools and a short system prompt, resumed from the prompt cache. |
+| **Canon check** | While writing, chapters are checked offline against the plan and roadmap: misspelled canon names, names that aren't in the bible, style-sheet spellings, banned words, first-person slips in a third-person story — highlighted in orange. Anything Claude wasn't sure about while writing is flagged on the passage instead of guessed. |
 | **Write mode** | A real word processor: write and edit chapters formatted exactly as readers see them — bold, italic, chapter titles and headings, boxed system windows, lists, scene breaks — and Margin saves clean Markdown. Untouched paragraphs are written back byte for byte. Spelling & grammar as you type, smart quotes/dashes (optional), Find & Replace (⌘F / ⌥⌘F), undo, read aloud (⌥⌘R), print / PDF (⌘P), font, size, spacing and line-width settings, typewriter scrolling, focus-paragraph dimming and distraction-free mode (⌘⇧D). Toggle to raw Markdown with ⌘E. |
 | **Search & replace** | Across every chapter, with whole-word, case and regex options; each changed file gets its own history step. |
 | **Style check** | Built-in editing knowledge (filter words, clichés, redundancies, dialogue-tag habits, echoes, rhythm, phone-length paragraphs, typography) that learns from you: every fix raises a check's confidence, every "fine as it is" lowers it — across all your novels and per novel. Only checks Margin is confident you care about are underlined. |
@@ -52,14 +54,16 @@ Requires macOS 14 Sonoma or later. Apple silicon and Intel.
 
 ## Your novel folder
 
-On first launch Margin asks where your novels should live (any folder — local, iCloud Drive, Dropbox, an external drive; change it later in Settings). Create a novel from the start screen, or point Margin at an existing folder per novel. It picks the subfolder with the most `.md` files as the chapter folder (changeable in `.margin/settings.json`); other Markdown files show up as reference & planning documents.
+On first launch Margin asks where your novels should live (any folder — local, iCloud Drive, Dropbox, an external drive; change it later in Settings). Start a novel from the start screen or File › Start New Novel… (⌥⌘N) — it's planned with you before the first chapter, or point Margin at an existing folder per novel. It picks the subfolder with the most `.md` files as the chapter folder (changeable in `.margin/settings.json`); other Markdown files show up as reference & planning documents.
 
 ```
 My Novel/
   Chapters/               Chapter 001 - One.md, …
+  Reference Material/  Proofreading/  Upload/
   Story Bible.md
   Style Guide.md
-  .margin/                created by Margin — notes, rules, history, voice profiles
+  Series Planning.md
+  .margin/                brief.md (writing brief), setup.json (planning), …                created by Margin — notes, rules, history, voice profiles
 ```
 
 ### Markdown conventions
@@ -72,6 +76,7 @@ My Novel/
 
 | Keys | Action |
 |---|---|
+| ⌥⌘N | Start a new novel (planning session) |
 | ⌘N | New chapter |
 | ⌘B / ⌘I | Bold / italic |
 | ⌃⌘0–3 | Normal text, chapter title, heading, subheading |
