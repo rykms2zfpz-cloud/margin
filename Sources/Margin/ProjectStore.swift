@@ -223,7 +223,31 @@ final class ProjectStore: ObservableObject {
         if panel.runModal() == .OK, let u = panel.url { open(u) }
     }
 
-    func open(_ url: URL) {
+    /// When a folder *inside* a novel is chosen (its chapter folder, say), the novel is the nearest folder above it
+    /// that already has Margin data. Opening the subfolder would start an empty `.margin` there and hide every note,
+    /// rule and lesson the novel has.
+    static func novelRoot(for url: URL) -> URL {
+        let fm = FileManager.default
+        // Real work, not just the README and first-seen copies Margin writes on any open.
+        func hasData(_ u: URL) -> Bool {
+            ["annotations.json", "settings.json", "rules.json", "learning.json", "roadmap.json", "lessons.md"]
+                .contains { fm.fileExists(atPath: u.appendingPathComponent(".margin/\($0)").path) }
+        }
+        if hasData(url) { return url }
+        var up = url.deletingLastPathComponent()
+        for _ in 0..<3 {
+            if up.path == "/" || up.path == url.path { break }
+            if hasData(up) { return up }
+            up = up.deletingLastPathComponent()
+        }
+        return url
+    }
+
+    func open(_ chosen: URL) {
+        let url = Self.novelRoot(for: chosen.standardizedFileURL)
+        if url.path != chosen.standardizedFileURL.path {
+            toast = "Opened the novel “\(url.lastPathComponent)” — “\(chosen.lastPathComponent)” is one of its folders."
+        }
         root = url
         UserDefaults.standard.set(url.path, forKey: "lastProject")
         recentProjects = [url.path] + recentProjects.filter { $0 != url.path }

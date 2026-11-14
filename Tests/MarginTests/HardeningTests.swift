@@ -88,3 +88,27 @@ final class UpdaterTests: XCTestCase {
         XCTAssertFalse(Updater.shared.canUpdate)   // the test runner is not Margin.app
     }
 }
+
+@MainActor
+final class NovelRootTests: XCTestCase {
+    /// Choosing the chapter folder opens the novel around it, so its notes and rules stay visible.
+    func testChapterFolderOpensTheNovel() throws {
+        let fm = FileManager.default
+        let novel = fm.temporaryDirectory.appendingPathComponent("margin-root-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: novel); UserDefaults.standard.removeObject(forKey: "lastProject") }
+        let chapters = novel.appendingPathComponent("v2 Chapters")
+        try fm.createDirectory(at: chapters, withIntermediateDirectories: true)
+        try fm.createDirectory(at: novel.appendingPathComponent(".margin"), withIntermediateDirectories: true)
+        try "# One\n".write(to: chapters.appendingPathComponent("Chapter 001 - One.md"), atomically: true, encoding: .utf8)
+        try "{\"chapterFolder\": \"v2 Chapters\"}".write(to: novel.appendingPathComponent(".margin/settings.json"), atomically: true, encoding: .utf8)
+        // A stray .margin inside the chapter folder (README + first-seen copies only) doesn't count as a novel.
+        try fm.createDirectory(at: chapters.appendingPathComponent(".margin/history"), withIntermediateDirectories: true)
+
+        XCTAssertEqual(ProjectStore.novelRoot(for: chapters).standardizedFileURL.path, novel.standardizedFileURL.path)
+        let store = ProjectStore(); store.open(chapters)
+        XCTAssertEqual(store.root?.standardizedFileURL.path, novel.standardizedFileURL.path)
+        XCTAssertEqual(store.chapters.map(\.path), ["v2 Chapters/Chapter 001 - One.md"])
+        // A novel without Margin data above it opens as chosen.
+        XCTAssertEqual(ProjectStore.novelRoot(for: novel).path, novel.path)
+    }
+}
