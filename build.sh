@@ -68,7 +68,7 @@ if [[ "$MODE" == "publish" ]]; then
   if [[ -n "$(git status --porcelain -- Sources Resources Templates Package.swift build.sh VERSION)" ]]; then
     echo "Commit and push your changes first — the release is tagged at the current commit."; exit 1
   fi
-  git push origin HEAD
+  git -c credential.helper= -c "credential.helper=!$GH auth git-credential" push origin HEAD   # uses gh's sign-in
   NOTES="${MARGIN_NOTES:-$(git log -1 --pretty=%B)}"
   "$GH" release create "v$VERSION" "$ZIP" "$DMG" --repo rykms2zfpz-cloud/margin --target "$(git rev-parse HEAD)" \
     --title "Margin $VERSION" --notes "$NOTES"
