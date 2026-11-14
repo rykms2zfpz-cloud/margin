@@ -14,6 +14,9 @@ struct MarginApp: App {
         }
         .windowStyle(.hiddenTitleBar)
         .commands {
+            CommandGroup(after: .appInfo) {
+                Button("Check for Updates…") { Updater.shared.check(userInitiated: true) }
+            }
             CommandGroup(replacing: .newItem) {
                 Button("New Chapter") { store.newChapter() }.keyboardShortcut("n")
                 Button("Open Novel Folder…") { store.chooseProject() }.keyboardShortcut("o")
@@ -104,6 +107,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
+        MainActor.assumeIsolated { Updater.shared.start() }
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 }

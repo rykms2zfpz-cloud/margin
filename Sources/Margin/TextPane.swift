@@ -13,9 +13,22 @@ struct TextPane: NSViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeNSView(context: Context) -> NSScrollView {
-        let scroll = NSTextView.scrollableTextView()
-        let tv = scroll.documentView as! NSTextView
+        // Built by hand (instead of NSTextView.scrollableTextView) so the editor is our subclass — it cleans up pasted
+        // and dropped text — and uses TextKit 1 from the start, which the overlays and typewriter code rely on.
+        let scroll = NSScrollView()
+        scroll.hasVerticalScroller = true
+        scroll.borderType = .noBorder
+        let tv = MarginTextView(usingTextLayoutManager: false)
+        tv.minSize = .zero
+        tv.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        tv.isVerticallyResizable = true
+        tv.isHorizontallyResizable = false
+        tv.autoresizingMask = [.width]
+        tv.textContainer?.widthTracksTextView = true
+        tv.textContainer?.containerSize = NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude)
+        scroll.documentView = tv
         tv.delegate = context.coordinator
+        tv.sanitizePaste = { [weak coordinator = context.coordinator] in coordinator?.sanitizedPaste($0) }
         tv.drawsBackground = true
         tv.backgroundColor = Theme.nsEditorBG
         tv.insertionPointColor = .white
@@ -104,6 +117,81 @@ struct TextPane: NSViewRepresentable {
             tv.isAutomaticDashSubstitutionEnabled = EditorPrefs.smartDashes
             tv.isAutomaticTextReplacementEnabled = EditorPrefs.smartQuotes
             tv.smartInsertDeleteEnabled = false
+            if #available(macOS 15.0, *) {
+                // Writing Tools (Apple Intelligence) may only hand back plain text: rich results (tables, lists, links,
+                // foreign fonts) can't be written back to the chapter's Markdown. Surrounding formatting is kept.
+                tv.writingToolsBehavior = .complete
+                tv.allowedWritingToolsResultOptions = [.plainText]
+            }
+        }
+
+        /// Pasted or dropped text in Write mode: keeps bold and italic, drops everything else a web page, Word or
+        /// Google Docs brings along (fonts, colours, links, images, empty lines between paragraphs, indentation),
+        /// and takes the formatting of the paragraph it lands in. Markdown mode pastes plain text.
+        func sanitizedPaste(_ src: NSAttributedString) -> NSAttributedString {
+            var s = src.string
+            for (a, b) in [("\r\n", "\n"), ("\r", "\n"), ("\u{2028}", "\n"), ("\u{2029}", "\n"), ("\u{00A0}", " "), ("\u{FFFC}", ""), ("\u{200B}", ""), ("\u{FEFF}", "")] {
+                s = s.replacingOccurrences(of: a, with: b)
+            }
+            guard isWrite, let tv = textView else {
+                return NSAttributedString(string: s, attributes: textView?.typingAttributes ?? sourceAttrs)
+            }
+            // Traits per character, taken from the source runs (same length as the normalised string is not
+            // guaranteed, so map through the source string run by run).
+            let fm = NSFontManager.shared
+            let out = NSMutableAttributedString()
+            let base = MarkdownRenderer.attributes(block: "body", fontSize: fontSize)
+            src.enumerateAttributes(in: NSRange(location: 0, length: src.length)) { attrs, r, _ in
+                let v = attrs[.font]
+                let oblique = ((attrs[.obliqueness] as? NSNumber)?.doubleValue ?? 0) > 0.05   // fonts without an italic face
+                var piece = (src.string as NSString).substring(with: r)
+                for (a, b) in [("\r\n", "\n"), ("\r", "\n"), ("\u{2028}", "\n"), ("\u{2029}", "\n"), ("\u{00A0}", " "), ("\u{FFFC}", ""), ("\u{200B}", ""), ("\u{FEFF}", "")] {
+                    piece = piece.replacingOccurrences(of: a, with: b)
+                }
+                var a = base
+                if let f = v as? NSFont {
+                    var nf = base[.font] as! NSFont
+                    let t = fm.traits(of: f)
+                    if t.contains(.boldFontMask) { nf = fm.convert(nf, toHaveTrait: .boldFontMask) }
+                    if t.contains(.italicFontMask) || oblique { nf = fm.convert(nf, toHaveTrait: .italicFontMask) }
+                    a[.font] = nf
+                } else if oblique {
+                    a[.font] = fm.convert(base[.font] as! NSFont, toHaveTrait: .italicFontMask)
+                }
+                out.append(NSAttributedString(string: piece, attributes: a))
+            }
+            // One newline between paragraphs (Write mode spaces paragraphs itself), no indentation, no trailing blank lines.
+            if let re = try? NSRegularExpression(pattern: "[ \\t]*\\n[ \\t\\n]*") {
+                for m in re.matches(in: out.string, range: NSRange(location: 0, length: out.length)).reversed() {
+                    out.replaceCharacters(in: m.range, with: "\n")
+                }
+            }
+            while out.length > 0, out.string.hasSuffix("\n") { out.deleteCharacters(in: NSRange(location: out.length - 1, length: 1)) }
+            while out.length > 0, out.string.hasPrefix("\n") { out.deleteCharacters(in: NSRange(location: 0, length: 1)) }
+            // The first pasted paragraph joins the paragraph it lands in; further ones are normal paragraphs
+            // (or stay in the system window when pasted into one).
+            let loc = tv.selectedRange().location
+            var here = "body"
+            if let ts = tv.textStorage, ts.length > 0, let b = ts.attribute(.marginBlock, at: min(loc, ts.length - 1), effectiveRange: nil) as? String { here = b }
+            let firstBlock = here == "bullet" || here == "scene" ? "body" : here
+            let restBlock = here == "quote" ? "quote" : "body"
+            let ns = out.string as NSString
+            var p = 0, index = 0
+            while p < ns.length {
+                let pr = ns.paragraphRange(for: NSRange(location: p, length: 0))
+                let attrs = MarkdownRenderer.attributes(block: index == 0 ? firstBlock : restBlock, fontSize: fontSize)
+                let baseFont = attrs[.font] as! NSFont
+                out.enumerateAttribute(.font, in: pr) { v, sub, _ in
+                    let t = (v as? NSFont).map { fm.traits(of: $0) } ?? []
+                    var f = baseFont
+                    if t.contains(.italicFontMask) { f = fm.convert(f, toHaveTrait: .italicFontMask) }
+                    if t.contains(.boldFontMask), !(index == 0 ? firstBlock : restBlock).hasPrefix("h") { f = fm.convert(f, toHaveTrait: .boldFontMask) }
+                    out.addAttribute(.font, value: f, range: sub)
+                }
+                for (k, v) in attrs where k != .font { out.addAttribute(k, value: v, range: pr) }
+                p = NSMaxRange(pr); index += 1
+            }
+            return out
         }
 
         func sync() {
@@ -117,6 +205,18 @@ struct TextPane: NSViewRepresentable {
             let inset = max(40, (viewW - width) / 2)
             tv.textContainerInset = NSSize(width: inset, height: EditorPrefs.typewriter ? max(48, viewH / 2) : 48)
 
+            if store.isUnreadable(path), raw.isEmpty {
+                if shownKey != key + "|unavailable" {
+                    suppress = true
+                    original = nil; mapping = nil
+                    tv.textStorage?.setAttributedString(NSAttributedString(string: "Waiting for iCloud to download this chapter…\n\nMargin shows it as soon as it arrives. Nothing is saved over it in the meantime.",
+                                                                           attributes: [.font: Theme.readerFont(size: fontSize), .foregroundColor: Theme.nsDim]))
+                    tv.isEditable = false
+                    suppress = false
+                    shownKey = key + "|unavailable"
+                }
+                return
+            }
             if key != shownKey {
                 let wasSamePath = shownKey.hasPrefix(path + "|")
                 let visible = tv.enclosingScrollView?.contentView.bounds.origin
@@ -231,7 +331,7 @@ struct TextPane: NSViewRepresentable {
                 store.updateDraft(parent.path, tv.string)
                 shownKey = "\(parent.path)|\(parent.mode.rawValue)|\(sha(tv.string))|\(prefsVersion)"
             }
-            if EditorPrefs.typewriter { centerCaret() }
+            if EditorPrefs.typewriter { scheduleCenter() }
         }
 
         func flushPending() {
@@ -453,12 +553,25 @@ struct TextPane: NSViewRepresentable {
                     tv.typingAttributes = ts.attributes(at: sel.location, effectiveRange: nil)
                 }
             }
-            if EditorPrefs.typewriter { centerCaret() }
+            // Not while selecting with the mouse or extending a selection: the page would jump under the pointer.
+            if EditorPrefs.typewriter, sel.length == 0, NSEvent.pressedMouseButtons == 0 { scheduleCenter() }
             updateFocusDimming()
+        }
+
+        var centerQueued = false
+        var dimmed = false
+        /// One centring per run-loop pass — typing used to centre twice per keystroke (text change + selection change).
+        func scheduleCenter() {
+            guard !centerQueued else { return }
+            centerQueued = true
+            DispatchQueue.main.async { [weak self] in
+                MainActor.assumeIsolated { self?.centerQueued = false; self?.centerCaret() }
+            }
         }
 
         func centerCaret() {
             guard let tv = textView, let lm = tv.layoutManager, let tc = tv.textContainer, let clip = tv.enclosingScrollView?.contentView else { return }
+            guard (tv.string as NSString).length > 0 else { return }
             let loc = min(tv.selectedRange().location, (tv.string as NSString).length)
             let g = lm.glyphIndexForCharacter(at: max(0, loc - (loc == (tv.string as NSString).length && loc > 0 ? 1 : 0)))
             let rect = lm.boundingRect(forGlyphRange: NSRange(location: g, length: 1), in: tc)
@@ -470,8 +583,12 @@ struct TextPane: NSViewRepresentable {
         func updateFocusDimming() {
             guard let tv = textView, let lm = tv.layoutManager else { return }
             let full = NSRange(location: 0, length: (tv.string as NSString).length)
+            // Skip the whole-chapter pass on every caret move when focus dimming is off and nothing is dimmed.
+            guard EditorPrefs.focusParagraph || dimmed else { return }
             lm.removeTemporaryAttribute(.foregroundColor, forCharacterRange: full)
+            dimmed = false
             guard EditorPrefs.focusParagraph, full.length > 0 else { return }
+            dimmed = true
             let cur = (tv.string as NSString).paragraphRange(for: tv.selectedRange())
             lm.addTemporaryAttribute(.foregroundColor, value: Theme.nsDim.withAlphaComponent(0.55), forCharacterRange: NSRange(location: 0, length: cur.location))
             lm.addTemporaryAttribute(.foregroundColor, value: Theme.nsDim.withAlphaComponent(0.55), forCharacterRange: NSRange(location: NSMaxRange(cur), length: full.length - NSMaxRange(cur)))
@@ -514,5 +631,31 @@ struct TextPane: NSViewRepresentable {
         nonisolated func speechSynthesizer(_ s: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
             Task { @MainActor in self.stopReading() }
         }
+    }
+}
+
+
+/// The editor's text view: pasted and dropped text goes through the coordinator's clean-up first.
+final class MarginTextView: NSTextView {
+    var sanitizePaste: ((NSAttributedString) -> NSAttributedString?)?
+
+    private static let textTypes: Set<NSPasteboard.PasteboardType> = [.rtf, .rtfd, .html, .string, .init("public.utf8-plain-text"), .init("Apple Web Archive pasteboard type"), .init("com.apple.webarchive"), .init("NeXT Rich Text Format v1.0 pasteboard type")]
+
+    override func readSelection(from pboard: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
+        guard let sanitize = sanitizePaste else { return super.readSelection(from: pboard, type: type) }
+        // Images and files can't live in a Markdown chapter: refuse them instead of inserting an invisible attachment.
+        guard Self.textTypes.contains(type) else { return false }
+        let src: NSAttributedString
+        if let a = pboard.readObjects(forClasses: [NSAttributedString.self])?.first as? NSAttributedString { src = a }
+        else if let s = pboard.string(forType: .string) { src = NSAttributedString(string: s) }
+        else { return false }
+        guard let clean = sanitize(src) else { return false }
+        let r = rangeForUserTextChange
+        guard r.location != NSNotFound, shouldChangeText(in: r, replacementString: clean.string) else { return false }
+        textStorage?.replaceCharacters(in: r, with: clean)
+        didChangeText()
+        setSelectedRange(NSRange(location: r.location + clean.length, length: 0))
+        scrollRangeToVisible(selectedRange())
+        return true
     }
 }

@@ -175,7 +175,7 @@ extension ProjectStore {
         var recovered: [String] = []
         for f in files where f.pathExtension == "json" {
             guard let data = try? Data(contentsOf: f), let j = try? dec.decode(DraftJournal.self, from: data) else { continue }
-            let disk = diskText(j.path)
+            guard let disk = readDisk(j.path) else { continue }   // keep the journal until the file is readable
             if disk == j.text { try? FileManager.default.removeItem(at: f); continue }
             draftBase[j.path] = DraftBase(hash: j.baseHash, text: j.baseText)
             drafts[j.path] = j.text
@@ -277,8 +277,8 @@ extension ProjectStore {
     /// iCloud keeps losing versions of a file edited on two devices as "conflict versions". Fold them into Margin's flow.
     func adoptICloudConflicts() {
         for c in chapters {
-            guard let u = url(c.path), let others = NSFileVersion.unresolvedConflictVersionsOfItem(at: u), !others.isEmpty else { continue }
-            let current = diskText(c.path)
+            guard let u = url(c.path), let others = NSFileVersion.unresolvedConflictVersionsOfItem(at: u), !others.isEmpty,
+                  let current = readDisk(c.path) else { continue }
             let base = versions.last(where: { $0.path == c.path && $0.kind != "conflict" }).flatMap(versionText) ?? current
             for v in others {
                 if let theirs = try? String(contentsOf: v.url, encoding: .utf8), theirs != current {

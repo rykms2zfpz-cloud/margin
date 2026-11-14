@@ -186,6 +186,9 @@ final class ProjectStore: ObservableObject {
     @Published var toast: String?
 
     var texts: [String: String] = [:]
+    /// Files that exist but can't be read yet (see `readDisk`).
+    var unreadable: Set<String> = []
+    private var keptUnreadable: Set<String> = []
     private let fm = FileManager.default
     var jsonMTimes: [String: Date] = [:]
 
@@ -265,7 +268,10 @@ final class ProjectStore: ObservableObject {
             let name = item.lastPathComponent
             if name.hasPrefix(".") || skip.contains(name) { continue }
             if item.hasDirectoryPath {
-                let mds = ((try? fm.contentsOfDirectory(atPath: item.path)) ?? []).filter { $0.hasSuffix(".md") }
+                let all = (try? fm.contentsOfDirectory(atPath: item.path)) ?? []
+                // Evicted iCloud files (`.Chapter 3.md.icloud`) still count as chapters; reading them starts the download.
+                let evicted = all.filter { $0.hasPrefix(".") && $0.hasSuffix(".md.icloud") }.map { String($0.dropFirst().dropLast(7)) }
+                let mds = Array(Set(all.filter { $0.hasSuffix(".md") && !$0.hasPrefix(".") } + evicted))
                 mdByFolder[name] = mds.map { "\(name)/\($0)" }
             } else if name.hasSuffix(".md") {
                 refs.append(name)
@@ -296,13 +302,50 @@ final class ProjectStore: ObservableObject {
     func text(_ path: String) -> String {
         if let d = drafts[path] { return d }
         if let t = texts[path] { return t }
-        let t = (url(path)).flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
+        guard let t = readDisk(path) else { return "" }   // not cached: retried until the file can be read
         texts[path] = t
         return t
     }
 
-    func diskText(_ path: String) -> String {
-        (url(path)).flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
+    func diskText(_ path: String) -> String { readDisk(path) ?? "" }
+
+    /// Reads a file's text, or nil when the file exists but can't be read right now — typically an iCloud file
+    /// that isn't downloaded yet while offline, or one that is still syncing. Such files are never treated as
+    /// empty: Margin won't record them in History, show them as blank, or save over them.
+    /// A missing file reads as "" (new / deleted file).
+    func readDisk(_ path: String) -> String? {
+        guard let u = url(path) else { return "" }
+        if let d = try? Data(contentsOf: u) {
+            unreadable.remove(path)
+            if let t = String(data: d, encoding: .utf8) { return t }
+            // Not UTF-8 — e.g. a Windows-1252 file from another editor. Read it rather than show a blank chapter;
+            // Margin writes it back as UTF-8 on the next save.
+            return String(data: d, encoding: .windowsCP1252) ?? String(data: d, encoding: .isoLatin1) ?? ""
+        }
+        if !fm.fileExists(atPath: u.path) && !fm.fileExists(atPath: Self.iCloudPlaceholder(u).path) { unreadable.remove(path); return "" }
+        if !unreadable.contains(path) {
+            unreadable.insert(path)
+            try? fm.startDownloadingUbiquitousItem(at: u)
+            retryUnreadable()
+        }
+        return nil
+    }
+
+    /// Older iCloud Drive keeps evicted files as `.Name.md.icloud` placeholders.
+    static func iCloudPlaceholder(_ u: URL) -> URL { u.deletingLastPathComponent().appendingPathComponent(".\(u.lastPathComponent).icloud") }
+
+    func isUnreadable(_ path: String) -> Bool { unreadable.contains(path) }
+
+    /// Polls files that couldn't be read (iCloud downloads) and refreshes the editor once they arrive.
+    private func retryUnreadable(attempt: Int = 0) {
+        guard attempt < 120 else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, !self.unreadable.isEmpty else { return }
+                for p in self.unreadable { if self.readDisk(p) != nil { self.texts[p] = nil; self.checkExternal(p); self.revision += 1 } }
+                if !self.unreadable.isEmpty { self.retryUnreadable(attempt: attempt + 1) }
+            }
+        }
     }
 
     // MARK: Tabs
@@ -346,6 +389,12 @@ final class ProjectStore: ObservableObject {
         NotificationCenter.default.post(name: .marginFlushEdits, object: nil)
         guard let p = path ?? activePath, let d = drafts[p] else { return }
         autosaveWork[p]?.cancel(); saveWork[p]?.cancel()
+        guard readDisk(p) != nil else {
+            // Never write over a file whose current text we can't see (iCloud still downloading). The draft and its
+            // crash journal stay; the next autosave tries again.
+            toast = "\(displayName(p)) isn't available from iCloud yet — your edits are kept and will be saved once it has downloaded."
+            return
+        }
         guard let final = reconcileBeforeWrite(p, mine: d) else { return }
         drafts[p] = nil
         commit(p, final, kind: "edit", summary: summary ?? (final == d ? "Edited in Margin" : "Edited in Margin (merged with changes made outside)"), coalesce: autosave && final == d)
@@ -376,15 +425,15 @@ final class ProjectStore: ObservableObject {
 
     func baselineAll() {
         for d in allDocs where !versions.contains(where: { $0.path == d.path }) {
-            recordVersion(d.path, diskText(d.path), kind: "baseline", summary: "Original — first seen by Margin", added: 0, removed: 0, persist: false)
+            guard let t = readDisk(d.path) else { continue }
+            recordVersion(d.path, t, kind: "baseline", summary: "Original — first seen by Margin", added: 0, removed: 0, persist: false)
         }
         saveVersions()
     }
 
     /// Detects changes made outside Margin (Claude, Pages, another editor) and records them as steps.
     func checkExternal(_ path: String) {
-        guard !isVirtual(path) else { return }
-        let disk = diskText(path)
+        guard !isVirtual(path), let disk = readDisk(path) else { return }
         let h = sha(disk)
         guard let last = versions.last(where: { $0.path == path }) else {
             recordVersion(path, disk, kind: "baseline", summary: "Original — first seen by Margin", added: 0, removed: 0)
@@ -762,7 +811,17 @@ final class ProjectStore: ObservableObject {
     func load<T: Decodable>(_ t: T.Type, _ rel: String) -> T? {
         guard let u = marginDir?.appendingPathComponent(rel), let d = try? Data(contentsOf: u) else { return nil }
         let dec = JSONDecoder(); dec.dateDecodingStrategy = .iso8601
-        return try? dec.decode(t, from: d)
+        do { return try dec.decode(t, from: d) } catch {
+            // A file Margin can't read (hand-edited, half-synced, or written by a newer Margin) must not be silently
+            // replaced by defaults on the next save: keep a copy next to it first.
+            guard !d.isEmpty, !keptUnreadable.contains(rel) else { return nil }
+            keptUnreadable.insert(rel)
+            let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
+            let backup = u.deletingPathExtension().appendingPathExtension("unreadable-\(stamp).json")
+            try? fm.copyItem(at: u, to: backup)
+            toast = "Margin couldn't read .margin/\(rel) — a copy was kept as \(backup.lastPathComponent)."
+            return nil
+        }
     }
 
     func store<T: Encodable>(_ v: T, _ rel: String) {

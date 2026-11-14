@@ -43,6 +43,13 @@ Margin is built for one job: getting a long story from draft to posted chapter w
 
 Requires macOS 14 Sonoma or later. Apple silicon and Intel.
 
+**Updates:** Margin checks the Releases page for a newer version, downloads it in the background and offers to restart into it (or installs it when you quit). *Margin › Check for Updates…* checks right away; *Settings › Updates* turns it off. While the repository is private, updates need a GitHub access token with read access to it (Settings › Updates).
+
+### Publishing a new version (maintainers)
+
+1. Bump the number in `VERSION`, commit and push.
+2. `./build.sh publish` — builds the universal app, and creates the GitHub release `v<version>` with `Margin-<version>.zip` (what the updater downloads) and the `.dmg`.
+
 ## Your novel folder
 
 On first launch Margin asks where your novels should live (any folder — local, iCloud Drive, Dropbox, an external drive; change it later in Settings). Create a novel from the start screen, or point Margin at an existing folder per novel. It picks the subfolder with the most `.md` files as the chapter folder (changeable in `.margin/settings.json`); other Markdown files show up as reference & planning documents.

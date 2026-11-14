@@ -90,6 +90,7 @@ struct EditorSettingsView: View {
             Section("Goals") {
                 Stepper("Daily word goal: \(goal)", value: $goal, in: 0...20000, step: 250)
             }
+            UpdateSettingsSection()
         }
         .formStyle(.grouped)
         .frame(width: 460)

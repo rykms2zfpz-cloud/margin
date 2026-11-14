@@ -2,12 +2,14 @@
 # Margin build script — no network needed.
 #   ./build.sh            fast local build (this Mac's chip) → build/Margin.app
 #   ./build.sh release    universal build (Apple silicon + Intel) → build/Margin-<version>.zip and .dmg for sharing
+#   ./build.sh publish    release build + GitHub release v<version> (needs gh signed in; GH=/path/to/gh to override).
+#                         Installed copies of Margin download it automatically. Bump VERSION first.
 set -e
 cd "$(dirname "$0")"
-VERSION="0.2.0"
+VERSION="$(tr -d ' \n' < VERSION)"
 MODE="${1:-local}"
 
-if [[ "$MODE" == "release" ]]; then
+if [[ "$MODE" == "release" || "$MODE" == "publish" ]]; then
   swift build -c release --arch arm64 --arch x86_64
   BIN=$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)/Margin
 else
@@ -47,7 +49,7 @@ SIGN_ID="${MARGIN_SIGN_ID:--}"
 codesign --force --deep --options runtime --sign "$SIGN_ID" "$APP" >/dev/null 2>&1 || codesign --force --deep --sign - "$APP"
 echo "Built $APP"
 
-if [[ "$MODE" == "release" ]]; then
+if [[ "$MODE" == "release" || "$MODE" == "publish" ]]; then
   ZIP="build/Margin-$VERSION.zip"; DMG="build/Margin-$VERSION.dmg"
   rm -f "$ZIP" "$DMG"
   ditto -c -k --keepParent "$APP" "$ZIP"
@@ -58,4 +60,17 @@ if [[ "$MODE" == "release" ]]; then
     xcrun notarytool submit "$DMG" --keychain-profile "$MARGIN_NOTARY_PROFILE" --wait && xcrun stapler staple "$DMG"
   fi
   echo "Release files: $ZIP  $DMG"
+fi
+
+if [[ "$MODE" == "publish" ]]; then
+  GH="${GH:-$(command -v gh || true)}"
+  [[ -x "$GH" ]] || { echo "gh (GitHub CLI) not found — set GH=/path/to/gh"; exit 1; }
+  if [[ -n "$(git status --porcelain -- Sources Resources Templates Package.swift build.sh VERSION)" ]]; then
+    echo "Commit and push your changes first — the release is tagged at the current commit."; exit 1
+  fi
+  git push origin HEAD
+  NOTES="${MARGIN_NOTES:-$(git log -1 --pretty=%B)}"
+  "$GH" release create "v$VERSION" "$ZIP" "$DMG" --repo rykms2zfpz-cloud/margin --target "$(git rev-parse HEAD)" \
+    --title "Margin $VERSION" --notes "$NOTES"
+  echo "Published v$VERSION — installed copies will pick it up within a few hours (or via Margin › Check for Updates…)."
 fi

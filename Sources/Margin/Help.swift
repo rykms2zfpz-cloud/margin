@@ -24,6 +24,7 @@ enum HelpContent {
             t("Comfort", "Settings › Text: font, size, line spacing, line width. ⌘+ / ⌘− change the size. Typewriter scrolling keeps your line centred; focus dimming greys out everything but the current paragraph. ⌘⇧D hides everything but the page."),
             t("Read aloud", "⌥⌘R reads the selection (or from the cursor) aloud and highlights each word — the best way to catch clunky sentences. Press again to stop."),
             t("Print or PDF", "⌘P prints the chapter or saves it as a PDF."),
+            t("Updates", "Margin checks GitHub for a new version a few seconds after it starts and every few hours, downloads it in the background and offers to restart into it (Margin › Check for Updates… checks right away). Choose Later and it is installed when you quit. Only the app is replaced — your novels and settings stay as they are. While the repository is private, Settings › Updates needs a GitHub access token."),
             t("Word count and goals", "The status bar shows words in the chapter, words selected, and today's words against your daily goal (Settings › Goals). Claude's words are counted separately."),
         ]),
         HelpCategory(name: "Saving & safety", icon: "lock.shield", topics: [
