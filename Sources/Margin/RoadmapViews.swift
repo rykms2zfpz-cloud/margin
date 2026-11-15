@@ -100,6 +100,8 @@ struct RoadmapCanvas: View {
 
     var toolbar: some View {
         HStack(spacing: 10) {
+            RoadmapStylePicker()
+            Divider().frame(height: 14)
             Menu {
                 ForEach(RoadNodeKind.allCases) { k in Button { addNode(k, at: nil) } label: { Label(k.label, systemImage: k.icon) } }
             } label: { Label("Add node", systemImage: "plus") }

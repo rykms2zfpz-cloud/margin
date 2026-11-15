@@ -28,6 +28,7 @@ enum EditorPrefs {
 extension Notification.Name {
     static let marginPrefsChanged = Notification.Name("marginPrefsChanged")
     static let marginEditorCommand = Notification.Name("marginEditorCommand")
+    static let marginOpenNotes = Notification.Name("marginOpenNotes")
     static let marginFlushEdits = Notification.Name("marginFlushEdits")
 }
 

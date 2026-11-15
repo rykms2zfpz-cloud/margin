@@ -75,6 +75,7 @@ struct MarginApp: App {
                 Button(store.readingFullscreen ? "Leave Full-Screen Reading" : "Read Full Screen") { store.toggleReadingFullscreen() }.keyboardShortcut("r", modifiers: [.command, .control])
                 Button("Scan Rules in Chapter") { store.scanRules(allChapters: false); store.activity = .rules }.keyboardShortcut("r", modifiers: [.command, .shift])
                 Button("Send Open Items to Claude Inbox") { store.exportInbox() }.keyboardShortcut("i", modifiers: [.command, .shift])
+                OpenNotesMenuItem()
                 Button("Read Aloud / Stop") { cmd(.readAloud) }.keyboardShortcut("r", modifiers: [.command, .option])
                 Divider()
                 Button("Add Selection to Story Roadmap") { store.addSelectionToRoadmap() }.keyboardShortcut("m", modifiers: [.command, .shift])
@@ -97,9 +98,24 @@ struct MarginApp: App {
             }
         }
         Window("Margin Help", id: "help") { HelpWindow() }
+        WindowGroup("Panel", id: "panel", for: String.self) { $raw in PanelWindow(raw: raw).environmentObject(store) }
+            .defaultSize(width: 340, height: 700)
+        Window("Story Roadmap", id: "roadmap-window") { RoadmapWindow().environmentObject(store) }
+            .defaultSize(width: 1100, height: 700)
+        Window("Notes", id: "notes") { NotesDeskWindow().environmentObject(store) }
+            .defaultSize(width: 440, height: 640)
         Settings { EditorSettingsView() }
     }
 }
+
+struct OpenNotesMenuItem: View {
+    @Environment(\.openWindow) var openWindow
+    var body: some View {
+        Button("Open Notes Window") { openWindow(id: "notes") }.keyboardShortcut("p", modifiers: [.command, .shift])
+    }
+}
+
+func openNotesWindow() { NotificationCenter.default.post(name: .marginOpenNotes, object: nil) }
 
 struct HelpMenuItems: View {
     @ObservedObject var store: ProjectStore

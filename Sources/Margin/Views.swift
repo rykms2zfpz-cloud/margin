@@ -3,6 +3,8 @@ import AppKit
 
 struct ContentView: View {
     @EnvironmentObject var store: ProjectStore
+    @Environment(\.openWindow) private var openWindow
+    @AppStorage("sidePanelWidth") private var sideWidth = 290.0
 
     var body: some View {
         Group {
@@ -18,6 +20,7 @@ struct ContentView: View {
         .sheet(item: $store.preview) { v in VersionPreview(version: v) }
         .sheet(isPresented: $store.showTutorial) { TutorialView().environmentObject(store) }
         .sheet(isPresented: $store.roadReviewOpen) { RoadmapReviewSheet().environmentObject(store) }
+        .onReceive(NotificationCenter.default.publisher(for: .marginOpenNotes)) { _ in openWindow(id: "notes") }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             store.refreshOnActivate()
         }
@@ -28,8 +31,8 @@ struct ContentView: View {
             HStack(spacing: 0) {
                 if !store.focusMode {
                     ActivityBar().zIndex(2)   // hover labels float over the side panel
-                    SidePanel().frame(width: 290)
-                    Rectangle().fill(Theme.border).frame(width: 1)
+                    SidePanel().frame(width: sideWidth)
+                    PanelResizer(width: $sideWidth)
                 }
                 EditorArea()
             }
@@ -49,53 +52,136 @@ struct ContentView: View {
 struct NoteSheetItem: Identifiable { let sel: Selection; var id: String { "\(sel.path)\(sel.range)" } }
 
 // MARK: - Activity bar
+//
+// Grouped (writing · story · Claude · publishing), with the less-used panels behind "More". A panel in "More"
+// shows up in the bar by itself while it has something for you (a badge). Right-click any icon to keep it in
+// the bar, move it to "More", or open it in its own window (e.g. on a second monitor).
+
+enum ActivityLayout {
+    static let groups: [[Activity]] = [
+        [.explorer, .search, .notes, .similar, .rules, .style],
+        [.plan, .roadmap, .voice, .learned, .health],
+        [.claude],
+        [.publish, .book, .feedback],
+    ]
+    static let defaultHidden: Set<Activity> = [.similar, .rules, .voice, .learned, .health, .feedback]
+    static var hidden: Set<Activity> {
+        get {
+            guard let raw = UserDefaults.standard.string(forKey: "activityHidden") else { return defaultHidden }
+            return Set(raw.split(separator: ",").compactMap { Activity(rawValue: String($0)) })
+        }
+        set { UserDefaults.standard.set(newValue.map(\.rawValue).sorted().joined(separator: ","), forKey: "activityHidden") }
+    }
+}
 
 struct ActivityBar: View {
     @EnvironmentObject var store: ProjectStore
+    @Environment(\.openWindow) private var openWindow
     @State private var hovered: Activity?
+    @AppStorage("activityHidden") private var hiddenRaw = ActivityLayout.defaultHidden.map(\.rawValue).sorted().joined(separator: ",")
+    @State private var moreOpen = false
+
+    var hidden: Set<Activity> { Set(hiddenRaw.split(separator: ",").compactMap { Activity(rawValue: String($0)) }) }
+    func shown(_ a: Activity) -> Bool { !hidden.contains(a) || store.activity == a || (badge(a) ?? 0) > 0 }
+    func setHidden(_ a: Activity, _ h: Bool) {
+        var s = hidden
+        if h { s.insert(a) } else { s.remove(a) }
+        hiddenRaw = s.map(\.rawValue).sorted().joined(separator: ",")
+    }
+
     var body: some View {
-        VStack(spacing: 1) {
-            ForEach(Activity.allCases, id: \.self) { a in
-                Button { store.activity = a } label: {
-                    ZStack(alignment: .topTrailing) {
-                        Image(systemName: a.icon).font(.system(size: 18))
-                            .frame(width: 48, height: 35)
-                            .foregroundStyle(store.activity == a ? Color.white : Theme.dim)
-                        if let n = badge(a), n > 0 {
-                            Text("\(min(n, 99))").font(.system(size: 9, weight: .bold)).padding(.horizontal, 4).padding(.vertical, 1)
-                                .background(Capsule().fill(Theme.accent)).foregroundStyle(.white).offset(x: -6, y: 6)
-                        }
-                    }
-                    .overlay(alignment: .leading) {
-                        Rectangle().fill(store.activity == a ? Color.white : .clear).frame(width: 2)
-                    }
+        VStack(spacing: 2) {
+            ForEach(Array(ActivityLayout.groups.enumerated()), id: \.offset) { gi, group in
+                let visible = group.filter(shown)
+                if !visible.isEmpty {
+                    if gi > 0 { Rectangle().fill(Theme.border).frame(width: 22, height: 1).padding(.vertical, 5) }
+                    ForEach(visible, id: \.self) { a in icon(a) }
                 }
-                .buttonStyle(.plain)
-                .help(a.hint)
-                .onHover { inside in withAnimation(.easeOut(duration: 0.12)) { hovered = inside ? a : (hovered == a ? nil : hovered) } }
-                // VS Code-style label that appears right next to the icon while hovering.
-                .overlay(alignment: .leading) {
-                    if hovered == a {
-                        Text(a.title.capitalized)
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(.white)
-                            .fixedSize()
-                            .padding(.horizontal, 8).padding(.vertical, 4)
-                            .background(RoundedRectangle(cornerRadius: 4).fill(Color(hex: 0x252526)))
-                            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Theme.border))
-                            .shadow(color: .black.opacity(0.4), radius: 4, y: 2)
-                            .offset(x: 52)
-                            .allowsHitTesting(false)
-                            .transition(.opacity)
-                    }
+            }
+            if hidden.contains(where: { !shown($0) }) {
+                Rectangle().fill(Theme.border).frame(width: 22, height: 1).padding(.vertical, 5)
+                Button { moreOpen.toggle() } label: {
+                    Image(systemName: "ellipsis").font(.system(size: 16, weight: .medium))
+                        .frame(width: 36, height: 34).foregroundStyle(Theme.dim)
+                        .contentShape(Rectangle())
                 }
-                .zIndex(hovered == a ? 1 : 0)
+                .buttonStyle(.plain).help("More panels")
+                .popover(isPresented: $moreOpen, arrowEdge: .trailing) { morePopover }
             }
             Spacer()
+            icon(.history)
         }
-        .padding(.top, 6)
+        .padding(.vertical, 8)
         .frame(width: 48)
         .background(Theme.activityBG)
+    }
+
+    var morePopover: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(Activity.allCases.filter { hidden.contains($0) && !shown($0) }, id: \.self) { a in
+                Button { store.activity = a; moreOpen = false } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: a.icon).frame(width: 20)
+                        Text(a.title.capitalized)
+                        Spacer()
+                    }
+                    .padding(.horizontal, 10).padding(.vertical, 6).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .contextMenu { menu(a) }
+            }
+            Divider().padding(.vertical, 4)
+            Text("Right-click a panel to keep it in the bar.").font(Theme.uiSmall).foregroundStyle(Theme.dim).padding(.horizontal, 10)
+        }
+        .padding(8).frame(width: 240)
+    }
+
+    @ViewBuilder func menu(_ a: Activity) -> some View {
+        Button("Open in New Window") { openWindow(id: "panel", value: a.rawValue) }
+        if a == .roadmap { Button("Open Roadmap / Timeline in New Window") { openWindow(id: "roadmap-window") } }
+        if a != .history {
+            if hidden.contains(a) { Button("Keep in Bar") { setHidden(a, false) } }
+            else { Button("Move to “More”") { setHidden(a, true) } }
+        }
+        Button("Reset Bar") { hiddenRaw = ActivityLayout.defaultHidden.map(\.rawValue).sorted().joined(separator: ",") }
+    }
+
+    func icon(_ a: Activity) -> some View {
+        let active = store.activity == a
+        return Button { store.activity = a } label: {
+            ZStack(alignment: .topTrailing) {
+                Image(systemName: a.icon).font(.system(size: 16, weight: active ? .semibold : .regular))
+                    .frame(width: 36, height: 34)
+                    .foregroundStyle(active ? Color.white : Theme.dim)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(active ? Theme.accent.opacity(0.28) : (hovered == a ? Theme.hover : .clear)))
+                if let n = badge(a), n > 0 {
+                    Text("\(min(n, 99))").font(.system(size: 9, weight: .bold)).padding(.horizontal, 4).padding(.vertical, 1)
+                        .background(Capsule().fill(Theme.accent)).foregroundStyle(.white).offset(x: 5, y: -3)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(a.hint)
+        .contextMenu { menu(a) }
+        .onHover { inside in withAnimation(.easeOut(duration: 0.12)) { hovered = inside ? a : (hovered == a ? nil : hovered) } }
+        // Label that appears right next to the icon while hovering.
+        .overlay(alignment: .leading) {
+            if hovered == a {
+                Text(a.title.capitalized)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.white)
+                    .fixedSize()
+                    .padding(.horizontal, 8).padding(.vertical, 4)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(Color(hex: 0x252526)))
+                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.border))
+                    .shadow(color: .black.opacity(0.4), radius: 4, y: 2)
+                    .offset(x: 46)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+            }
+        }
+        .zIndex(hovered == a ? 1 : 0)
     }
 
     func badge(_ a: Activity) -> Int? {
@@ -117,35 +203,98 @@ struct ActivityBar: View {
 
 struct SidePanel: View {
     @EnvironmentObject var store: ProjectStore
+    @Environment(\.openWindow) private var openWindow
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(store.activity.title).font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.dim)
-                .padding(.horizontal, 16).frame(height: 35, alignment: .leading)
+            HStack {
+                Text(store.activity.title.capitalized).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text)
+                Spacer()
+                Button { openWindow(id: "panel", value: store.activity.rawValue) } label: { Image(systemName: "macwindow.on.rectangle") }
+                    .buttonStyle(.plain).foregroundStyle(Theme.dim)
+                    .help("Open this panel in its own window — e.g. on a second monitor")
+            }
+            .padding(.horizontal, 16).frame(height: 40)
             ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    switch store.activity {
-                    case .explorer: ExplorerPanel()
-                    case .search: SearchPanel()
-                    case .style: StylePanel()
-                    case .notes: NotesPanel()
-                    case .similar: SimilarPanel()
-                    case .rules: RulesPanel()
-                    case .roadmap: RoadmapPanel()
-                    case .claude: ClaudePanel()
-                    case .plan: PlanPanel()
-                    case .book: BookPanel()
-                    case .history: HistoryPanel()
-                    case .learned: LearnedPanel()
-                    case .health: HealthPanel()
-                    case .voice: VoicePanel()
-                    case .publish: PublishPanel()
-                    case .feedback: FeedbackPanel()
-                    }
-                }
+                VStack(alignment: .leading, spacing: 0) { PanelContent(activity: store.activity) }
             }
         }
         .frame(maxHeight: .infinity, alignment: .top)
         .background(Theme.sidebarBG)
+    }
+}
+
+struct PanelContent: View {
+    let activity: Activity
+    var body: some View {
+        switch activity {
+        case .explorer: ExplorerPanel()
+        case .search: SearchPanel()
+        case .style: StylePanel()
+        case .notes: NotesPanel()
+        case .similar: SimilarPanel()
+        case .rules: RulesPanel()
+        case .roadmap: RoadmapPanel()
+        case .claude: ClaudePanel()
+        case .plan: PlanPanel()
+        case .book: BookPanel()
+        case .history: HistoryPanel()
+        case .learned: LearnedPanel()
+        case .health: HealthPanel()
+        case .voice: VoicePanel()
+        case .publish: PublishPanel()
+        case .feedback: FeedbackPanel()
+        }
+    }
+}
+
+/// A side panel in a window of its own, so it can live on another monitor next to the manuscript.
+struct PanelWindow: View {
+    @EnvironmentObject var store: ProjectStore
+    let raw: String?
+    var body: some View {
+        let a = raw.flatMap(Activity.init(rawValue:)) ?? .notes
+        VStack(alignment: .leading, spacing: 0) {
+            if store.root == nil {
+                Text("Open a novel first.").foregroundStyle(Theme.dim).frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView { VStack(alignment: .leading, spacing: 0) { PanelContent(activity: a) } }
+            }
+        }
+        .frame(minWidth: 280, minHeight: 300)
+        .background(Theme.sidebarBG)
+        .preferredColorScheme(.dark)
+        .overlay(alignment: .bottom) { ToastView().padding(.bottom, 20) }
+        .navigationTitle(a.title.capitalized)
+    }
+}
+
+/// The roadmap (graph or timeline) in its own window.
+struct RoadmapWindow: View {
+    @EnvironmentObject var store: ProjectStore
+    var body: some View {
+        Group {
+            if store.root == nil { Text("Open a novel first.").foregroundStyle(Theme.dim).frame(maxWidth: .infinity, maxHeight: .infinity) }
+            else { RoadmapHost() }
+        }
+        .frame(minWidth: 700, minHeight: 400)
+        .preferredColorScheme(.dark)
+        .navigationTitle("Story Roadmap")
+    }
+}
+
+/// Drag handle that resizes the side panel; the width is remembered.
+struct PanelResizer: View {
+    @Binding var width: Double
+    @State private var start: Double?
+    @State private var hover = false
+    var body: some View {
+        Rectangle().fill(hover ? Theme.accent.opacity(0.6) : Theme.border).frame(width: hover ? 3 : 1)
+            .padding(.horizontal, 3).contentShape(Rectangle()).padding(.horizontal, -3)
+            .onHover { h in hover = h; if h { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
+            .gesture(DragGesture(minimumDistance: 1).onChanged { v in
+                if start == nil { start = width }
+                width = min(560, max(220, start! + v.translation.width))
+            }.onEnded { _ in start = nil })
     }
 }
 
@@ -165,9 +314,10 @@ struct Row<Content: View>: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 6) { content() }
-                .padding(.horizontal, 12).padding(.vertical, 3)
+                .padding(.horizontal, 8).padding(.vertical, 4)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(active ? Theme.selection : (hover ? Theme.hover : .clear))
+                .background(RoundedRectangle(cornerRadius: 6).fill(active ? Theme.selection : (hover ? Theme.hover : .clear)))
+                .padding(.horizontal, 4)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -180,19 +330,23 @@ struct SmallButton: View {
     var icon: String? = nil
     var prominent = false
     let action: () -> Void
+    @State private var hover = false
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 4) {
+            HStack(spacing: 5) {
                 if let icon { Image(systemName: icon) }
                 Text(title)
             }
-            .font(.system(size: 12))
-            .padding(.horizontal, 10).padding(.vertical, 4)
+            .font(.system(size: 12, weight: prominent ? .medium : .regular))
+            .padding(.horizontal, 10).padding(.vertical, 5)
             .frame(maxWidth: prominent ? .infinity : nil)
-            .background(RoundedRectangle(cornerRadius: 3).fill(prominent ? Theme.accent : Color(hex: 0x313131)))
+            .background(RoundedRectangle(cornerRadius: 7).fill(prominent ? Theme.accent.opacity(hover ? 0.85 : 1) : Color(hex: hover ? 0x3A3A3A : 0x2F2F2F)))
+            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(.white.opacity(prominent ? 0 : 0.06)))
             .foregroundStyle(.white)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .onHover { hover = $0 }
     }
 }
 
@@ -235,10 +389,14 @@ struct NotesPanel: View {
         VStack(alignment: .leading, spacing: 8) {
             Picker("", selection: $allChapters) { Text("This chapter").tag(false); Text("All").tag(true) }
                 .pickerStyle(.segmented).labelsHidden()
-            Text("⌘⇧X strike · ⌘⇧N note · ⌘⇧F find similar").font(Theme.uiSmall).foregroundStyle(Theme.dim)
+            Text("⌘⇧X strike · ⌘⇧N note · ⌘⇧F similar · ⌘⇧P notes window · right-click for more").font(Theme.uiSmall).foregroundStyle(Theme.dim)
             SmallButton(title: "Send open items to Claude inbox", icon: "tray.and.arrow.up", prominent: true) { store.exportInbox() }
-            SmallButton(title: "Import proofreading PDF…", icon: "doc.richtext") { store.chooseProofreadingPDFs() }
-                .help("Strike-throughs, notes and handwriting from marked-up PDFs become notes here, and Margin learns from them")
+            HStack(spacing: 6) {
+                SmallButton(title: "Notes window", icon: "note.text") { openNotesWindow() }
+                    .help("⌘⇧P — general notes about the story; Claude answers and suggests changes to the bible, style guide and chapters")
+                SmallButton(title: "Import proofreading PDF…", icon: "doc.richtext") { store.chooseProofreadingPDFs() }
+                    .help("Strike-throughs, notes and handwriting from marked-up PDFs become notes here, and Margin learns from them")
+            }
         }.padding(12)
         CanonSection()
         if items.isEmpty { Text("Nothing here yet. Select text in the chapter and press ⌘⇧X or ⌘⇧N.").font(Theme.ui).foregroundStyle(Theme.dim).padding(12) }
@@ -555,7 +713,7 @@ struct EditorArea: View {
             if store.activePath == "web:feedback" {
                 PlatformBrowser(web: store.web)
             } else if store.activePath == ProjectStore.roadmapTab {
-                RoadmapCanvas()
+                RoadmapHost()
             } else if store.activePath == ProjectStore.bookTab {
                 BookPreview()
             } else if store.activePath == ProjectStore.planTab {

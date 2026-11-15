@@ -29,6 +29,8 @@ struct TextPane: NSViewRepresentable {
         scroll.documentView = tv
         tv.delegate = context.coordinator
         tv.sanitizePaste = { [weak coordinator = context.coordinator] in coordinator?.sanitizedPaste($0) }
+        tv.store = store
+        tv.isWriteMode = { [weak coordinator = context.coordinator] in coordinator?.isWrite ?? false }
         tv.drawsBackground = true
         tv.backgroundColor = Theme.nsEditorBG
         tv.insertionPointColor = .white
@@ -651,6 +653,62 @@ struct TextPane: NSViewRepresentable {
 /// The editor's text view: pasted and dropped text goes through the coordinator's clean-up first.
 final class MarginTextView: NSTextView {
     var sanitizePaste: ((NSAttributedString) -> NSAttributedString?)?
+    weak var store: ProjectStore?
+    var isWriteMode: () -> Bool = { false }
+
+    // MARK: Right-click: every Margin action, with its shortcut shown as a reminder
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let system = super.menu(for: event) ?? NSMenu()
+        guard let store else { return system }
+        let hasSel = selectedRange().length > 0
+        let m = NSMenu()
+        func item(_ title: String, _ key: String, _ mods: NSEvent.ModifierFlags, enabled: Bool = true, _ run: @escaping () -> Void) -> NSMenuItem {
+            let i = ActionMenuItem(title: title, keyEquivalent: key, run: run)
+            i.keyEquivalentModifierMask = mods
+            i.isEnabled = enabled
+            return i
+        }
+        m.autoenablesItems = false
+        m.addItem(item("Strike Through", "x", [.command, .shift], enabled: hasSel) { store.toggleStrike() })
+        m.addItem(item("Add Note…", "n", [.command, .shift], enabled: hasSel) { store.beginNote() })
+        m.addItem(item("Find Similar Spots", "f", [.command, .shift], enabled: hasSel) { store.findSimilarFromSelection() })
+        m.addItem(item("Add to Story Roadmap", "m", [.command, .shift], enabled: hasSel) { store.addSelectionToRoadmap() })
+        m.addItem(.separator())
+        m.addItem(item("Open Notes Window", "p", [.command, .shift]) { openNotesWindow() })
+        m.addItem(item("Send Open Items to Claude Inbox", "i", [.command, .shift]) { store.exportInbox() })
+        m.addItem(.separator())
+
+        let format = NSMenu()
+        format.autoenablesItems = false
+        format.addItem(item("Bold", "b", [.command]) { cmd(.bold) })
+        format.addItem(item("Italic", "i", [.command]) { cmd(.italic) })
+        if isWriteMode() { format.addItem(item("Normal Text", "0", [.command, .control]) { cmd(.body) }) }
+        format.addItem(item("Chapter Title", "1", [.command, .control]) { cmd(.heading1) })
+        format.addItem(item("Heading", "2", [.command, .control]) { cmd(.heading2) })
+        format.addItem(item("Subheading", "3", [.command, .control]) { cmd(.heading3) })
+        format.addItem(item("System Window / Letter (boxed)", "q", [.command, .control]) { cmd(.quote) })
+        format.addItem(item("Bulleted List", "l", [.command, .control]) { cmd(.bullet) })
+        format.addItem(.separator())
+        format.addItem(item("Insert Scene Break", "\r", [.command, .shift]) { cmd(.sceneBreak) })
+        format.addItem(item("Insert Em Dash —", "-", [.command, .option]) { cmd(.emDash) })
+        format.addItem(item("Insert Ellipsis …", "", []) { cmd(.ellipsis) })
+        if isWriteMode() { format.addItem(item("Clear Formatting", "", [], enabled: hasSel) { cmd(.clearFormatting) }) }
+        let f = NSMenuItem(title: "Format", action: nil, keyEquivalent: "")
+        f.submenu = format
+        m.addItem(f)
+        m.addItem(item("Toggle Write / Markdown", "e", [.command]) { store.toggleMode() })
+        m.addItem(item("Read Aloud / Stop", "r", [.command, .option]) { cmd(.readAloud) })
+
+        // Then the system's own items (cut, copy, paste, spelling suggestions…), minus the ones that clash with ours.
+        let skip: Set<String> = ["Font", "Format", "Speech", "Layout Orientation", "Substitutions", "Transformations"]
+        let rest = system.items.filter { !skip.contains($0.title) }
+        if !rest.isEmpty {
+            m.addItem(.separator())
+            for i in rest { system.removeItem(i); m.addItem(i) }
+        }
+        return m
+    }
 
     // MARK: Why is this highlighted? — a bubble on hover, at once (macOS tooltips come late or not at all in text views).
     private var hoverArea: NSTrackingArea?
@@ -718,4 +776,16 @@ final class MarginTextView: NSTextView {
         scrollRangeToVisible(selectedRange())
         return true
     }
+}
+
+/// A menu item that runs a closure.
+final class ActionMenuItem: NSMenuItem {
+    private let run: () -> Void
+    init(title: String, keyEquivalent: String, run: @escaping () -> Void) {
+        self.run = run
+        super.init(title: title, action: #selector(fire), keyEquivalent: keyEquivalent)
+        target = self
+    }
+    required init(coder: NSCoder) { fatalError("not used") }
+    @objc private func fire() { run() }
 }

@@ -180,6 +180,13 @@ final class ProjectStore: ObservableObject {
     @Published var setupBusy = false
     @Published var setupError: String?
     var setupProcess: Process?
+    // Notes window (general notes answered by Claude, see NotesDesk)
+    @Published var desk = NotesDesk()
+    @Published var deskBusy = false
+    @Published var deskError: String?
+    var deskProcess: Process?
+    var deskRetry = ""
+    var deskRetryNotes: [UUID] = []
     var lastSetupMessage = ""
     var canonCache: (String, Canon)?
     var canonHitCache: [String: (String, [CanonHit])] = [:]
@@ -278,6 +285,7 @@ final class ProjectStore: ObservableObject {
         loadStyle()
         loadBook()
         loadSetup()
+        loadDesk()
         canonCache = nil; canonHitCache = [:]
         importClaudeFlags()
         draftBase = [:]
