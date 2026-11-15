@@ -418,6 +418,8 @@ extension ProjectStore {
         for i in roadmap.nodes.indices where roadmap.nodes[i].origin == "planning" { roadmap.nodes[i].proposed = false }
         saveRoadmap()
         scanFiles()
+        if bookSettings.title.isEmpty || bookSettings.title == projectName { bookSettings.title = s.title; saveBook() }
+        renameFolder(to: s.title)
         toast = "“\(s.title)” is planned. The brief, bible, style guide and roadmap are ready — Claude › Write next chapter starts chapter 1."
     }
 

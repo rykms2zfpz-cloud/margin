@@ -8,7 +8,8 @@ extension ProjectStore {
 
     func loadBook() {
         var b = load(BookSettings.self, "book.json") ?? BookSettings()
-        if b.title.isEmpty { b.title = projectName }
+        if b.title.isEmpty { b.title = setup?.title ?? projectName }
+        if b.author.isEmpty { b.author = NovelIdentity.defaultAuthor }
         bookSettings = b
         bookPreviewURL = nil
         bookResult = nil
@@ -153,7 +154,9 @@ struct BookPanel: View {
 
         SectionHeader(title: "Book")
         VStack(alignment: .leading, spacing: 6) {
-            field("Title", bind(\.title)); field("Subtitle", bind(\.subtitle)); field("Author", bind(\.author))
+            CommitField(label: "Title — the novel's folder is renamed to match", value: store.bookSettings.title) { store.setNovelTitle($0) }
+            field("Subtitle", bind(\.subtitle))
+            CommitField(label: "Author — remembered for your next novels", value: store.bookSettings.author) { store.setAuthorName($0) }
             field("Publisher (optional)", bind(\.publisher))
             HStack { field("ISBN print", bind(\.isbnPrint)); field("ISBN e-book", bind(\.isbnEbook)) }
             Stepper("Copyright year \(String(store.bookSettings.year))", value: bind(\.year), in: 1990...2100).font(Theme.uiSmall)

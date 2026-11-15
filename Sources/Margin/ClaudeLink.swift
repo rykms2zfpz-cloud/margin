@@ -144,6 +144,7 @@ extension ProjectStore {
                 self.importClaudeFlags()
                 self.canonHitCache = [:]
                 onFinish?(ok)
+                if self.claudeBatch == nil { self.finishPendingRename() }
             }
         }
         claudeLog.append(ClaudeLine(kind: .you, text: prompt))

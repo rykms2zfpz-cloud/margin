@@ -50,7 +50,9 @@ struct NovelSetupView: View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 3) {
                 Text("PLANNING").font(.system(size: 10, weight: .semibold)).tracking(1.2).foregroundStyle(Theme.dim)
-                Text(s.title).font(.system(size: 19, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(2)
+                Button { promptRenameNovel(store) } label: {
+                    Text(s.title).font(.system(size: 19, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(2).multilineTextAlignment(.leading)
+                }.buttonStyle(.plain).help("Change the title or author. The folder takes the title when planning is finished.")
             }.padding(.horizontal, 16).padding(.top, 22).padding(.bottom, 14)
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
@@ -496,10 +498,19 @@ func promptNewNovel(_ store: ProjectStore) {
     let a = NSAlert()
     a.messageText = "Start a new novel"
     a.informativeText = "Margin creates a folder for it in your novels folder and walks you through planning it — story bible, style, plan and roadmap — before the first chapter."
-    let f = NSTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
-    f.placeholderString = "Working title"
-    a.accessoryView = f
+    let stack = NSStackView(frame: NSRect(x: 0, y: 0, width: 280, height: 56))
+    stack.orientation = .vertical; stack.spacing = 8
+    let f = NSTextField(string: "")
+    f.placeholderString = "Working title (rename any time)"
+    let au = NSTextField(string: NovelIdentity.defaultAuthor)
+    au.placeholderString = "Author (pen name)"
+    for x in [f, au] { x.translatesAutoresizingMaskIntoConstraints = false; stack.addArrangedSubview(x); x.widthAnchor.constraint(equalToConstant: 280).isActive = true }
+    a.accessoryView = stack
     a.addButton(withTitle: "Start planning"); a.addButton(withTitle: "Cancel")
     a.window.initialFirstResponder = f
-    if a.runModal() == .alertFirstButtonReturn { store.startNewNovel(named: f.stringValue) }
+    if a.runModal() == .alertFirstButtonReturn {
+        let name = au.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !name.isEmpty { NovelIdentity.defaultAuthor = name }
+        store.startNewNovel(named: f.stringValue)
+    }
 }

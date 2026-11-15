@@ -26,6 +26,7 @@ struct MarginApp: App {
                 Button("Start New Novel…") { promptNewNovel(store) }.keyboardShortcut("n", modifiers: [.command, .option])
                 Button("New Chapter") { store.newChapter() }.keyboardShortcut("n")
                 Button("Open Novel Folder…") { store.chooseProject() }.keyboardShortcut("o")
+                Button("Title & Author…") { promptRenameNovel(store) }
             }
             CommandGroup(replacing: .saveItem) {
                 Button("Save") { store.save() }.keyboardShortcut("s")
