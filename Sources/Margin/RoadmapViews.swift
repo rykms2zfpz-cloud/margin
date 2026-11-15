@@ -583,7 +583,7 @@ struct RoadInspector: View {
                 if !issues.isEmpty {
                     Text("CONTINUITY").font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.dim)
                     ForEach(issues) { i in
-                        HStack(alignment: .top) { Image(systemName: i.severity.icon).foregroundStyle(i.severity.color); Text(i.text).font(Theme.uiSmall).foregroundStyle(Theme.text) }
+                        IssueRow(issue: i).padding(.horizontal, -12)
                     }
                 }
 
@@ -712,11 +712,10 @@ struct RoadmapPanel: View {
         if store.roadIssues.isEmpty {
             Text(map.nodes.isEmpty ? "Nothing to check yet." : "No contradictions found.").font(Theme.uiSmall).foregroundStyle(Theme.dim).padding(.horizontal, 12)
         }
-        ForEach(store.roadIssues.prefix(60)) { i in
-            Row(action: { if let f = i.nodes.first { store.openRoadmap(focus: f) } }) {
-                Image(systemName: i.severity.icon).foregroundStyle(i.severity.color).font(.system(size: 11))
-                Text(i.text).font(Theme.uiSmall).foregroundStyle(Theme.text).fixedSize(horizontal: false, vertical: true)
-            }
+        ForEach(store.roadIssues.prefix(60)) { i in IssueRow(issue: i) }
+        if !map.ignored.isEmpty {
+            Button("\(map.ignored.count) ignored — show again") { store.unignoreAllIssues() }
+                .buttonStyle(.plain).font(Theme.uiSmall).foregroundStyle(Theme.dim).padding(.horizontal, 12)
         }
 
         SectionHeader(title: "Mapping")

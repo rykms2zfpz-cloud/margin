@@ -14,6 +14,31 @@ final class RoadmapTests: XCTestCase {
         RoadmapChecker.check(m, chapters: chapters, texts: { texts[$0] ?? "" }, settings: settings)
     }
 
+    func testSameChapterPassageOrderIsNotStoryOrder() {
+        // A flashback inside one chapter: the cause is quoted further down the page than its effect.
+        var m = Roadmap()
+        var cause = node("flashback", .event, 0); cause.anchor = Anchor(quote: "x", prefix: "", suffix: "", hint: 5000)
+        var effect = node("rite", .event, 0); effect.anchor = Anchor(quote: "y", prefix: "", suffix: "", hint: 100)
+        m.nodes = [cause, effect]
+        m.links = [link("flashback", "rite", .causes)]
+        XCTAssertFalse(check(m).contains { $0.id.hasPrefix("order-") })
+        // A flashback with a small order and an unordered present-day event in the same chapter: not comparable.
+        m.nodes[0].order = 0.2
+        XCTAssertFalse(check(m).contains { $0.id.hasPrefix("order-") })
+        // Explicit story orders on both still count.
+        m.nodes[0].order = 0.9; m.nodes[1].order = 0.5
+        XCTAssertTrue(check(m).contains { $0.id.hasPrefix("order-") && $0.link == "flashback>rite" })
+    }
+
+    func testIgnoredIssuesStayHidden() {
+        var m = Roadmap()
+        m.nodes = [node("ambush", .event, 2), node("escape", .event, 0)]
+        m.links = [link("ambush", "escape", .causes)]
+        let id = check(m).first { $0.id.hasPrefix("order-") }!.id
+        m.ignored = [id]
+        XCTAssertFalse(check(m).contains { $0.id == id })
+    }
+
     func testEffectBeforeCauseIsFlaggedUnlessFlashback() {
         var m = Roadmap()
         m.nodes = [node("ambush", .event, 2), node("escape", .event, 0)]

@@ -572,6 +572,11 @@ struct PlanItemEditor: View {
                     HStack {
                         Button("Delete card", role: .destructive) { store.deleteCard(id); dismiss() }
                         Button("Have Claude write it") {
+                            if !store.blockingIssues.isEmpty {
+                                store.activity = .roadmap
+                                store.toast = "Fix the \(store.blockingIssues.count) roadmap problem\(store.blockingIssues.count == 1 ? "" : "s") under Continuity first (click each one) — then Claude can write."
+                                dismiss(); return
+                            }
                             store.activity = .claude
                             store.runClaude("\(store.claudeContext) Then write the next chapter as a new file in the chapter folder, following the naming pattern, the voice of recent chapters and the open setups on the roadmap. It is this planned card: “\(c.title)” — \(c.synopsis). Afterwards add its plot-relevant events to .margin/roadmap.json as proposals, add a one-sentence synopsis for the new chapter under \"chapters\" in roadmap.json, and remove the card with id \"\(c.id)\" from \"cards\".")
                             dismiss()

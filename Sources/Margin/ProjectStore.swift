@@ -160,6 +160,8 @@ final class ProjectStore: ObservableObject {
     @Published var claudeLog: [ClaudeLine] = []
     @Published var claudeRunning = false
     var claudeProcess: Process?
+    /// Batch writing: (chapter being written, how many in the batch); nil when no batch is running.
+    @Published var claudeBatch: (done: Int, total: Int)?
 
     // Saving & sync
     @Published var conflicts: [Conflict] = []

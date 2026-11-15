@@ -119,22 +119,23 @@ extension ProjectStore {
 
     /// Compact roadmap state for the packet: who and what exists (with ids for wiring, current status), open setups,
     /// and the events of the last few chapters. Older events are in .margin/ROADMAP.md if ever needed.
-    func roadmapPacket(recent: Int = 4) -> String {
+    func roadmapPacket(recent: Int = 4, includeProposed: Bool = false) -> String {
         let map = roadmap
         let idx = Dictionary(uniqueKeysWithValues: chapterPaths.enumerated().map { ($1, $0) })
         var current: [String: String] = [:]
-        let evs = map.nodes.filter { $0.kind == .event && !$0.isProposed }.sorted { (RoadmapChecker.time($0, idx) ?? 0) < (RoadmapChecker.time($1, idx) ?? 0) }
+        let usable: (RoadNode) -> Bool = { includeProposed || !$0.isProposed }
+        let evs = map.nodes.filter { $0.kind == .event && usable($0) }.sorted { (RoadmapChecker.time($0, idx) ?? 0) < (RoadmapChecker.time($1, idx) ?? 0) }
         for e in evs { for s in e.states ?? [] where s.key == "status" { current[s.entity] = s.value } }
         var md = "## Roadmap (ids for wiring)\n"
         for k in RoadNodeKind.allCases where k.isEntity {
-            let ns = map.nodes.filter { $0.kind == k && !$0.isProposed }.sorted { $0.title < $1.title }
+            let ns = map.nodes.filter { $0.kind == k && usable($0) }.sorted { $0.title < $1.title }
             guard !ns.isEmpty else { continue }
             md += "\(k.label): " + ns.map { n in
                 let st = current[n.id] ?? n.status
                 return "\(n.title) `\(n.id)`" + (st.map { $0.isEmpty ? "" : " [\($0)]" } ?? "")
             }.joined(separator: "; ") + "\n"
         }
-        let open = map.nodes.filter { $0.kind == .thread && !$0.isProposed && ($0.status ?? "open") == "open" }
+        let open = map.nodes.filter { $0.kind == .thread && usable($0) && ($0.status ?? "open") == "open" }
         if !open.isEmpty { md += "Open setups: " + open.map { "\($0.title) `\($0.id)`" }.joined(separator: "; ") + "\n" }
         let recentChapters = Set(chapterPaths.suffix(recent))
         let recentEvents = evs.filter { $0.chapter.map(recentChapters.contains) ?? false }
@@ -150,7 +151,7 @@ extension ProjectStore {
     }
 
     /// Everything Claude needs to write the next chapter, in one message.
-    func writingPacket(nextPath: String, card: PlanCard?, authorBrief: String) -> String {
+    func writingPacket(nextPath: String, card: PlanCard?, authorBrief: String, includeProposed: Bool = false) -> String {
         let n = chapters.count + 1
         let spans = setup?.entries("arcs").map { $0.fields["span"] ?? "" } ?? []
         let arc = ClaudeWriter.arc(forChapter: n, spans: spans)
@@ -177,7 +178,7 @@ extension ProjectStore {
         } else {
             md += "(No writing brief — read the Style Guide and Story Bible sections you need.)\n\n"
         }
-        md += roadmapPacket() + "\n"
+        md += roadmapPacket(includeProposed: includeProposed) + "\n"
         if let prev = chapters.last {
             let words = text(prev.path).split(separator: " ", omittingEmptySubsequences: false)
             let tail = words.suffix(900).joined(separator: " ")
@@ -243,7 +244,7 @@ extension ProjectStore {
         RoadLayout.autoPlace(&roadmap, chapters: chapterPaths)
         saveRoadmap()
         try? "{}".write(to: u, atomically: true, encoding: .utf8)
-        if newNodes + newLinks > 0 { roadReviewOpen = true }   // settle them right away, like the planning cards
+        if newNodes + newLinks > 0 && claudeBatch == nil { roadReviewOpen = true }   // settle them right away, like the planning cards
         if newNodes + newLinks + comments > 0 {
             toast = "Claude proposed \(newNodes) node\(newNodes == 1 ? "" : "s") and \(newLinks) wire\(newLinks == 1 ? "" : "s")\(comments > 0 ? " and commented on \(comments)" : "") — settle them in Story Roadmap › Review."
         }

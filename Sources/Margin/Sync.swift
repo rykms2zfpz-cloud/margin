@@ -257,7 +257,7 @@ extension ProjectStore {
         For each: work out what each side changed relative to base.md. Write ONE reconciled version into the chapter file itself. The author's own edits win wherever both sides touched the same passage, unless theirs.md fixes something the author's version would break (continuity, a lesson in .margin/lessons.md). Keep every non-overlapping change from both sides. Don't change anything else. Then write resolution.md in that conflict folder: 3–8 short bullet points saying what you kept from each side and why.
         """
         claudeLog.append(ClaudeLine(kind: .result, text: "Check-in: reconciling \(waiting.count) chapter\(waiting.count == 1 ? "" : "s")…"))
-        runClaude(prompt) { [weak self] in self?.finishCheckIn(waiting) }
+        runClaude(prompt) { [weak self] _ in self?.finishCheckIn(waiting) }
     }
 
     func finishCheckIn(_ handled: [Conflict]) {

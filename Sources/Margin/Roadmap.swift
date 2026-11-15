@@ -186,11 +186,13 @@ struct Roadmap: Codable {
     var chapters: [String: ChapterMeta] = [:]
     var cards: [PlanCard] = []
     var plan = PlanSettings()
+    /// Continuity issues the author has looked at and dismissed (issue ids).
+    var ignored: [String] = []
 
     init() {}
 
     // Tolerant decoding: Claude or the author may leave out any top-level key.
-    enum CodingKeys: String, CodingKey { case version, nodes, links, mapped, chapters, cards, plan }
+    enum CodingKeys: String, CodingKey { case version, nodes, links, mapped, chapters, cards, plan, ignored }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         version = try c.decodeIfPresent(Int.self, forKey: .version) ?? 1
@@ -200,6 +202,7 @@ struct Roadmap: Codable {
         chapters = (try? c.decodeIfPresent([String: ChapterMeta].self, forKey: .chapters)) ?? [:]
         cards = (try? c.decodeIfPresent([PlanCard].self, forKey: .cards)) ?? []
         plan = (try? c.decodeIfPresent(PlanSettings.self, forKey: .plan)) ?? PlanSettings()
+        ignored = (try? c.decodeIfPresent([String].self, forKey: .ignored)) ?? []
     }
 
     func node(_ id: String) -> RoadNode? { nodes.first { $0.id == id } }
@@ -343,6 +346,7 @@ struct RoadIssue: Identifiable, Hashable {
     var text: String
     var nodes: [String]
     var forClaude: Bool = false   // needs judgment; goes to the inbox
+    var link: String? = nil       // the wire the issue is about, for one-click fixes
 }
 
 enum RoadmapChecker {
@@ -372,12 +376,17 @@ enum RoadmapChecker {
         func chName(_ n: RoadNode) -> String { n.chapter.map { (($0 as NSString).lastPathComponent as NSString).deletingPathExtension } ?? "no chapter" }
 
         // 1. Effect before cause.
+        // Within one chapter the passage order says nothing about story time (prose jumps back and forth, and
+        // flashbacks often sit inside a chapter), and an order on just one of them can't be placed against the
+        // other's position on the page — so two nodes of the same chapter are only compared when both have one.
         for l in accepted where l.kind.isCausal {
             guard let a = byID[l.from], let b = byID[l.to], let ta = time(a, idx), let tb = time(b, idx) else { continue }
+            if a.chapter == b.chapter && (a.order == nil || b.order == nil) { continue }
             if ta > tb + 0.000001 {
+                let wherePart = a.chapter == b.chapter ? "by story order" : "\(chName(a)) vs \(chName(b))"
                 out.append(RoadIssue(id: "order-\(l.id)", severity: .error,
-                    text: "“\(a.title)” \(l.kind.label) “\(b.title)”, but it happens later (\(chName(a)) vs \(chName(b))). Set a story order if one is a flashback.",
-                    nodes: [a.id, b.id]))
+                    text: "“\(a.title)” \(l.kind.label) “\(b.title)”, but it happens later (\(wherePart)). Set a story order if one is a flashback.",
+                    nodes: [a.id, b.id], link: l.id))
             }
         }
         // 2. Payoff before setup.
@@ -387,7 +396,7 @@ enum RoadmapChecker {
                 if let setup = byID[p.from], let ts = time(setup, idx), ts > tp {
                     out.append(RoadIssue(id: "payoff-\(l.id)-\(p.id)", severity: .error,
                         text: "“\(thread.title)” is paid off in \(chName(payoff)) before it is set up in \(chName(setup)).",
-                        nodes: [thread.id, payoff.id, setup.id]))
+                        nodes: [thread.id, payoff.id, setup.id], link: l.id))
                 }
             }
         }
@@ -396,12 +405,13 @@ enum RoadmapChecker {
             .compactMap { e in time(e, idx).map { (e, $0) } }.sorted { $0.1 < $1.1 }
         var status: [String: (String, RoadNode)] = [:]   // entity → (status, event that set it)
         for (e, _) in events {
-            let participants = accepted.filter { $0.to == e.id && [.involves, .uses, .at].contains($0.kind) }.map(\.from)
-            for p in participants {
+            let participation = accepted.filter { $0.to == e.id && [.involves, .uses, .at].contains($0.kind) }
+            for pl in participation {
+                let p = pl.from
                 if let (s, by) = status[p], unavailable.contains(s.lowercased()) {
                     out.append(RoadIssue(id: "status-\(e.id)-\(p)", severity: .error,
                         text: "\(name(p)) takes part in “\(e.title)” (\(chName(e))) but is \(s) since “\(by.title)” (\(chName(by))).",
-                        nodes: [e.id, p, by.id]))
+                        nodes: [e.id, p, by.id], link: pl.id))
                 }
             }
             for s in e.states ?? [] where s.key.lowercased() == "status" { status[s.entity] = (s.value, e) }
@@ -454,7 +464,8 @@ enum RoadmapChecker {
                     nodes: [n.id], forClaude: true))
             }
         }
-        return out.sorted { $0.severity > $1.severity }
+        let skip = Set(map.ignored)
+        return out.filter { !skip.contains($0.id) }.sorted { $0.severity > $1.severity }
     }
 
     /// Chapters whose text differs from what was last mapped (or that were never mapped).

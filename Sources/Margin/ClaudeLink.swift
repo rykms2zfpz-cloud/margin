@@ -89,7 +89,7 @@ enum ClaudeCLI {
 }
 
 extension ProjectStore {
-    func runClaude(_ prompt: String, onFinish: (() -> Void)? = nil) {
+    func runClaude(_ prompt: String, onFinish: ((Bool) -> Void)? = nil) {
         guard let root else { toast = "Open a novel first."; return }
         guard claudeProcess == nil else { toast = "Claude is still working — wait or press Stop."; return }
         guard let exe = ClaudeCLI.find() else {
@@ -128,6 +128,7 @@ extension ProjectStore {
             err.fileHandleForReading.readabilityHandler = nil
             DispatchQueue.main.async {
                 guard let self else { return }
+                let ok = proc.terminationStatus == 0
                 if proc.terminationStatus != 0 && proc.terminationReason != .uncaughtSignal {
                     let msg = io.errorText.trimmingCharacters(in: .whitespacesAndNewlines)
                     self.claudeLog.append(ClaudeLine(kind: .error, text: msg.isEmpty ? "Claude stopped (code \(proc.terminationStatus)). If it asks you to log in, open the Claude app once." : String(msg.suffix(600))))
@@ -142,7 +143,7 @@ extension ProjectStore {
                 self.importRoadmapAdditions()
                 self.importClaudeFlags()
                 self.canonHitCache = [:]
-                onFinish?()
+                onFinish?(ok)
             }
         }
         claudeLog.append(ClaudeLine(kind: .you, text: prompt))
@@ -156,8 +157,43 @@ extension ProjectStore {
     }
 
     func stopClaude() {
+        if claudeBatch != nil { claudeBatch = nil; roadReviewOpen = roadProposalCount > 0 }
         claudeProcess?.terminate()
         claudeLog.append(ClaudeLine(kind: .error, text: "Stopped."))
+    }
+
+    /// Writes the next chapter; with `count` > 1, keeps going one chapter at a time (each run gets a fresh packet built
+    /// from the chapter just written and the roadmap additions so far) until the batch is done, a run fails, or Stop.
+    func writeChapters(count: Int, brief: String, done: Int = 0) {
+        let total = max(1, count)
+        if done == 0 && total > 1 { claudeBatch = (1, total) }
+        let card = brief.isEmpty ? planCardsSorted.first : nil
+        let path = nextChapterPath(title: card?.title)
+        var authorBrief = brief
+        if total > 1 && !brief.isEmpty {
+            authorBrief += "\n\n(This brief covers a batch of \(total) chapters; this is chapter \(done + 1) of \(total). Pace it so the batch, not this chapter, delivers all of it.)"
+        }
+        let packet = writingPacket(nextPath: path, card: card, authorBrief: authorBrief, includeProposed: total > 1)
+        let before = chapters.count
+        runClaude("Write the next chapter from the packet below — it holds everything you need, so don't open other files unless a detail is missing. Then write .margin/roadmap-add.json (the chapter's events, wires, setups, new cast; \"mapped\": [the new path]\(card.map { "; \"cardsDone\": [\"\($0.id)\"]" } ?? "")) and flag anything you invented or weren't sure about in .margin/flags.json.\n\n\(packet)") { [weak self] ok in
+            guard let self else { return }
+            let next = done + 1
+            guard total > 1, self.claudeBatch != nil else { return }
+            if !ok || self.chapters.count <= before {
+                self.claudeBatch = nil
+                self.roadReviewOpen = self.roadProposalCount > 0
+                self.toast = "Batch stopped after \(done) of \(total) chapters — \(ok ? "no new chapter file appeared" : "Claude stopped with an error")."
+                return
+            }
+            if next >= total {
+                self.claudeBatch = nil
+                self.roadReviewOpen = self.roadProposalCount > 0
+                self.toast = "Wrote \(total) chapters. Settle the roadmap proposals and read them through."
+                return
+            }
+            self.claudeBatch = (next + 1, total)
+            self.writeChapters(count: total, brief: brief, done: next)
+        }
     }
 
     /// For tasks other than writing the next chapter (which gets a full packet): just enough to start.
@@ -170,6 +206,8 @@ struct ClaudePanel: View {
     @EnvironmentObject var store: ProjectStore
     @State private var prompt = ""
     @State private var brief = ""
+    @AppStorage("claudeBatch") private var batch = 1
+    @State private var gateOpen = false
     @AppStorage("claudeModel") private var model = "opus"
 
     var body: some View {
@@ -208,12 +246,35 @@ struct ClaudePanel: View {
             }
             Text("Write the next chapter").font(Theme.uiSmall).foregroundStyle(Theme.dim).padding(.top, 4)
             TextField("Brief: what should happen (optional)", text: $brief, axis: .vertical).textFieldStyle(.roundedBorder).lineLimit(2...5)
-            SmallButton(title: "Write next chapter", icon: "pencil.line") {
-                let card = brief.isEmpty ? store.planCardsSorted.first : nil
-                let path = store.nextChapterPath(title: card?.title)
-                let packet = store.writingPacket(nextPath: path, card: card, authorBrief: brief)
-                store.runClaude("Write the next chapter from the packet below — it holds everything you need, so don't open other files unless a detail is missing. Then write .margin/roadmap-add.json (the chapter's events, wires, setups, new cast; \"mapped\": [the new path]\(card.map { "; \"cardsDone\": [\"\($0.id)\"]" } ?? "")) and flag anything you invented or weren't sure about in .margin/flags.json.\n\n\(packet)")
-            }.disabled(store.claudeRunning || exe == nil)
+            HStack {
+                SmallButton(title: batch == 1 ? "Write next chapter" : "Write next \(batch) chapters", icon: "pencil.line", prominent: batch > 1) {
+                    if store.blockingIssues.isEmpty { store.writeChapters(count: batch, brief: brief) } else { gateOpen = true }
+                }.disabled(store.claudeRunning || exe == nil)
+                .popover(isPresented: $gateOpen, arrowEdge: .trailing) {
+                    WriteGateView(chapters: batch, cancel: { gateOpen = false }) {
+                        gateOpen = false
+                        store.writeChapters(count: batch, brief: brief)
+                    }.environmentObject(store)
+                }
+                Stepper(value: $batch, in: 1...20) { Text("×\(batch)").font(Theme.uiSmall).foregroundStyle(Theme.dim) }
+                    .controlSize(.small).fixedSize()
+                    .help("How many chapters to write in a row. Each one is a separate run with a fresh packet; Stop ends the batch.")
+            }
+            if !store.blockingIssues.isEmpty && store.claudeBatch == nil {
+                Label("\(store.blockingIssues.count) roadmap problem\(store.blockingIssues.count == 1 ? "" : "s") to fix first", systemImage: "exclamationmark.triangle.fill")
+                    .font(Theme.uiSmall).foregroundStyle(Theme.strike)
+            }
+            if let b = store.claudeBatch {
+                HStack(spacing: 6) {
+                    ProgressView(value: Double(b.done - 1), total: Double(b.total)).frame(maxWidth: 140)
+                    Text("Writing chapter \(b.done) of \(b.total)…").font(Theme.uiSmall).foregroundStyle(Theme.dim)
+                }
+            } else if batch > 1 {
+                Text(store.planCardsSorted.isEmpty || !brief.isEmpty
+                     ? "Each chapter is one Claude run. Roadmap proposals wait until the batch is done."
+                     : "Follows your next \(min(batch, store.planCardsSorted.count)) plan cards\(store.planCardsSorted.count < batch ? ", then continues the story" : ""). Roadmap proposals wait until the batch is done.")
+                    .font(Theme.uiSmall).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+            }
         }.padding(.horizontal, 12)
 
         SectionHeader(title: "Ask Claude")
