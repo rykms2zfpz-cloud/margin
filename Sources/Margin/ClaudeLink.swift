@@ -102,9 +102,9 @@ extension ProjectStore {
         let p = Process()
         p.executableURL = exe
         p.currentDirectoryURL = root
-        p.arguments = ["-p", prompt, "--output-format", "stream-json", "--verbose",
-                       "--permission-mode", "acceptEdits", "--allowedTools", "Read,Edit,MultiEdit,Write,Glob,Grep",
-                       "--disallowedTools", "Bash,WebFetch,WebSearch,Task,NotebookEdit"]
+        // Lean run: file tools only, no MCP servers, skills or user settings, Margin's short system prompt (see ClaudeWriter).
+        p.arguments = ClaudeWriter.arguments(prompt: prompt, variant: claudeVariant)
+        let before = Dictionary(chapters.map { ($0.path, sha(diskText($0.path))) }, uniquingKeysWith: { a, _ in a })
         var env = ProcessInfo.processInfo.environment
         env["PATH"] = (env["PATH"] ?? "/usr/bin:/bin") + ":/opt/homebrew/bin:/usr/local/bin"
         p.environment = env
@@ -135,10 +135,13 @@ extension ProjectStore {
                 self.claudeProcess = nil
                 self.claudeRunning = false
                 self.scanFiles()
+                self.toast = "Claude finished — changes are in History."
+                let changed = self.chapters.map(\.path).filter { before[$0] != sha(self.diskText($0)) }
+                self.fixSpellingAfterClaude(changed: changed)
                 self.refreshOnActivate()
+                self.importRoadmapAdditions()
                 self.importClaudeFlags()
                 self.canonHitCache = [:]
-                self.toast = "Claude finished — changes are in History; roadmap additions wait in Story Roadmap."
                 onFinish?()
             }
         }
@@ -157,8 +160,9 @@ extension ProjectStore {
         claudeLog.append(ClaudeLine(kind: .error, text: "Stopped."))
     }
 
+    /// For tasks other than writing the next chapter (which gets a full packet): just enough to start.
     var claudeContext: String {
-        "Work in this novel's folder. First read .margin/README.md (how Margin's files work), .margin/brief.md (the compact writing brief — use it instead of the full Story Bible and Style Guide, open those only for a missing detail), .margin/ROADMAP.md (story so far — don't contradict it) and .margin/lessons.md (the author's standing editing lessons) if they exist. Never guess silently: anything you're unsure about goes into .margin/flags.json as described in the README."
+        "Before you change a chapter, read .margin/lessons.md (the author's standing lessons) if it exists; for story facts use .margin/brief.md and .margin/ROADMAP.md, reading only the sections you need (Grep first)."
     }
 }
 
@@ -166,11 +170,12 @@ struct ClaudePanel: View {
     @EnvironmentObject var store: ProjectStore
     @State private var prompt = ""
     @State private var brief = ""
+    @AppStorage("claudeModel") private var model = "opus"
 
     var body: some View {
         let exe = ClaudeCLI.find()
         VStack(alignment: .leading, spacing: 8) {
-            Text("Claude works directly in this novel's folder: it reads chapters, the story bible and Margin's data, and edits files — nothing outside the folder, no other tools. Every change shows up in History; roadmap additions arrive as proposals for you to accept.")
+            Text("Claude works in this novel's folder with file tools only — no shell, no web, none of your other plugins — so each run stays small. Margin hands it a compact packet instead of letting it read every file. Every change shows up in History; roadmap additions arrive as proposals for you to settle.")
                 .font(Theme.uiSmall).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
             if exe == nil {
                 Text("Claude Code wasn't found. It ships with the Claude desktop app (Code tab).").font(Theme.uiSmall).foregroundStyle(Theme.strike)
@@ -178,27 +183,36 @@ struct ClaudePanel: View {
             }
         }.padding(12)
 
+        HStack {
+            Text("Model").font(Theme.uiSmall).foregroundStyle(Theme.dim)
+            Picker("", selection: $model) {
+                Text("Opus — best prose").tag("opus"); Text("Sonnet — cheaper, plainer").tag("sonnet")
+            }.labelsHidden().controlSize(.small).frame(maxWidth: 210)
+        }.padding(.horizontal, 12)
+
         SectionHeader(title: "Tasks")
         VStack(alignment: .leading, spacing: 6) {
             SmallButton(title: "Work through my notes (inbox)", icon: "tray.and.arrow.up", prominent: true) {
                 store.exportInbox()
-                store.runClaude("\(store.claudeContext) Then process .margin/inbox.md exactly as it describes: fix each item in the chapter files and mark it resolved in .margin/annotations.json; map the listed chapters into .margin/roadmap.json as proposals.")
+                store.runClaude("\(store.claudeContext) Then process .margin/inbox.md exactly as it describes: fix each item in the chapter files and mark it resolved in .margin/annotations.json; if it lists chapters to map, write their events to .margin/roadmap-add.json.")
             }.disabled(store.claudeRunning || exe == nil)
             SmallButton(title: "Map new chapters into the roadmap", icon: "point.3.connected.trianglepath.dotted") {
-                store.runClaude("\(store.claudeContext) Then map the chapters listed under “Story roadmap” in .margin/inbox.md (or the last 5 chapters if there is no such list) into .margin/roadmap.json following the roadmap rules in .margin/README.md. Everything you add is a proposal.")
+                let todo = store.unmappedChapters.prefix(5)
+                let list = todo.isEmpty ? Array(store.chapterPaths.suffix(3)) : Array(todo)
+                store.runClaude("Map these chapters into the story roadmap: \(list.map { "`\($0)`" }.joined(separator: ", ")). Read each chapter once, then write their plot-relevant events, wires, setups and new cast to .margin/roadmap-add.json (list the chapters under \"mapped\").\n\n\(store.roadmapPacket(recent: 6))")
             }.disabled(store.claudeRunning || exe == nil)
             if let p = store.activePath, store.chapters.contains(where: { $0.path == p }) {
                 SmallButton(title: "Continuity check: \(store.displayName(p))", icon: "checkmark.shield") {
-                    store.runClaude("\(store.claudeContext) Then check \(p) against the roadmap, the story bible and earlier chapters for continuity errors, unexplained terms and dropped setups. Don't edit the chapter: add each finding as a `comment` on the matching roadmap node, or as a proposed thread node in .margin/roadmap.json, and summarise what you found.")
+                    store.runClaude("Check `\(p)` for continuity errors, unexplained terms and dropped setups against the roadmap below, .margin/brief.md and the previous chapter (read only what you need). Don't edit the chapter: put each finding in .margin/flags.json on the exact passage; a suggestion for the roadmap goes in .margin/roadmap-add.json as {\"id\": \"<node id>\", \"comment\": \"…\"} or a new thread node.\n\n\(store.roadmapPacket(recent: 6))")
                 }.disabled(store.claudeRunning || exe == nil)
             }
             Text("Write the next chapter").font(Theme.uiSmall).foregroundStyle(Theme.dim).padding(.top, 4)
             TextField("Brief: what should happen (optional)", text: $brief, axis: .vertical).textFieldStyle(.roundedBorder).lineLimit(2...5)
             SmallButton(title: "Write next chapter", icon: "pencil.line") {
-                let next = store.chapters.last.map { "the chapter after \($0.path)" } ?? "the first chapter"
-                let card = store.planCardsSorted.first
-                let planned = brief.isEmpty ? (card.map { "It is the next planned card in .margin/roadmap.json: “\($0.title)” — \($0.synopsis). Remove that card (id \($0.id)) from \"cards\" afterwards and add the chapter's synopsis under \"chapters\"." } ?? "") : ""
-                store.runClaude("\(store.claudeContext) Then write \(next) as a new file in the same folder, following the naming pattern of the existing chapters, the voice of the recent chapters, the style guide and the open setups on the roadmap. \(brief.isEmpty ? planned : "Brief from the author: \(brief)") Afterwards add the chapter's plot-relevant events, wires, threads and state changes to .margin/roadmap.json as proposals.")
+                let card = brief.isEmpty ? store.planCardsSorted.first : nil
+                let path = store.nextChapterPath(title: card?.title)
+                let packet = store.writingPacket(nextPath: path, card: card, authorBrief: brief)
+                store.runClaude("Write the next chapter from the packet below — it holds everything you need, so don't open other files unless a detail is missing. Then write .margin/roadmap-add.json (the chapter's events, wires, setups, new cast; \"mapped\": [the new path]\(card.map { "; \"cardsDone\": [\"\($0.id)\"]" } ?? "")) and flag anything you invented or weren't sure about in .margin/flags.json.\n\n\(packet)")
             }.disabled(store.claudeRunning || exe == nil)
         }.padding(.horizontal, 12)
 

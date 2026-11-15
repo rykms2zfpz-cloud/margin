@@ -259,35 +259,77 @@ enum RoadLayout {
     static func inputIndex(_ n: RoadNode, _ k: RoadLinkKind) -> Int? { n.kind.inputs.firstIndex { $0.kinds.contains(k) } }
     static func outputIndex(_ n: RoadNode, _ k: RoadLinkKind) -> Int? { n.kind.outputs.firstIndex { $0.kinds.contains(k) } }
 
+    /// Most cast nodes stacked above one chapter column; the rest go to the shelf.
+    static let maxEntityStack = 5
+    /// Rows per shelf column.
+    static let shelfRows = 8
+    /// Space between the shelf and the first chapter column.
+    static let shelfGap: Double = 80
+    /// Order of the kinds on the shelf, left to right.
+    static let shelfOrder: [RoadNodeKind] = [.thread, .event, .character, .place, .item, .lore]
+
     /// Places nodes that have no position yet: one column per chapter, events and threads stacked
-    /// in the column, entities in a band above the column where they first appear.
+    /// in the column, entities in a band above the column where they first appear. Nodes tied to no
+    /// chapter (the planned cast, world rules, setups waiting for their chapter) go on the *shelf*: a
+    /// grid left of the first chapter, one group of columns per kind — never a single tall tower.
     static func autoPlace(_ map: inout Roadmap, chapters: [String]) {
         let col = Dictionary(uniqueKeysWithValues: chapters.enumerated().map { ($1, $0) })
         var nextY: [Int: Double] = [:]      // story band, per column
         var nextEntityY: [Int: Double] = [:]
+        var stacked: [Int: Int] = [:]       // entities above each column
+        var minX = 0.0
         // Respect the space taken by nodes that already have positions.
-        for n in map.nodes where n.x != nil {
+        for n in map.nodes where n.x != nil && n.y != nil {
             let c = Int(((n.x ?? 0) / column).rounded())
-            if n.kind.isEntity { nextEntityY[c] = min(nextEntityY[c] ?? -gap, (n.y ?? 0) - gap) }
+            minX = min(minX, n.x ?? 0)
+            guard (n.x ?? 0) > -shelfGap / 2 else { continue }   // shelf nodes don't take column space
+            if n.kind.isEntity { nextEntityY[c] = min(nextEntityY[c] ?? -gap, (n.y ?? 0) - gap); stacked[c, default: 0] += 1 }
             else { nextY[c] = max(nextY[c] ?? 0, (n.y ?? 0) + height(n) + gap) }
         }
+        var shelf: [Int] = []
         for i in map.nodes.indices where map.nodes[i].x == nil || map.nodes[i].y == nil {
             let n = map.nodes[i]
             // Nodes without a chapter (cast, threads) sit next to the earliest event they're wired to.
             let linked = map.links.filter { $0.from == n.id || $0.to == n.id }.map { $0.from == n.id ? $0.to : $0.from }
             let linkedCol = map.nodes.filter { linked.contains($0.id) }.compactMap { $0.chapter.flatMap { col[$0] } }.min()
-            let c = n.chapter.flatMap { col[$0] } ?? linkedCol ?? 0
-            map.nodes[i].x = Double(c) * column
+            guard let c = n.chapter.flatMap({ col[$0] }) ?? linkedCol else { shelf.append(i); continue }
             if n.kind.isEntity {
+                guard stacked[c, default: 0] < maxEntityStack else { shelf.append(i); continue }
+                stacked[c, default: 0] += 1
                 let top = (nextEntityY[c] ?? -gap) - height(n)
+                map.nodes[i].x = Double(c) * column
                 map.nodes[i].y = top
                 nextEntityY[c] = top - gap
             } else {
                 let y = nextY[c] ?? 0
+                map.nodes[i].x = Double(c) * column
                 map.nodes[i].y = y
                 nextY[c] = y + height(n) + gap
             }
         }
+        guard !shelf.isEmpty else { return }
+        // The shelf: kinds in a fixed order, each kind starting a new column, `shelfRows` nodes per column.
+        var columns: [[Int]] = []
+        for k in shelfOrder {
+            let ofKind = shelf.filter { map.nodes[$0].kind == k }.sorted { map.nodes[$0].title.localizedCompare(map.nodes[$1].title) == .orderedAscending }
+            stride(from: 0, to: ofKind.count, by: shelfRows).forEach { columns.append(Array(ofKind[$0..<min($0 + shelfRows, ofKind.count)])) }
+        }
+        let right = min(minX, 0) - shelfGap - width
+        for (j, ids) in columns.enumerated() {
+            let x = right - Double(columns.count - 1 - j) * column
+            var y = 0.0
+            for i in ids {
+                map.nodes[i].x = x
+                map.nodes[i].y = y
+                y += height(map.nodes[i]) + gap
+            }
+        }
+    }
+
+    /// True for a roadmap that was laid out before the shelf existed and is still one tall column
+    /// (every node at x = 0 — what a planning session produced). Such a roadmap is re-laid out once.
+    static func isTower(_ map: Roadmap) -> Bool {
+        map.nodes.count >= 12 && map.nodes.allSatisfy { ($0.x ?? 0) == 0 }
     }
 }
 
@@ -505,7 +547,7 @@ enum RoadmapDigest {
             for e in evs { for s in e.states ?? [] { current["\(s.entity).\(s.key)"] = s.value } }
             for k in RoadNodeKind.allCases where k.isEntity {
                 for n in cast.filter({ $0.kind == k }).sorted(by: { $0.title < $1.title }) {
-                    var line = "- **\(n.title)** (\(k.label.lowercased())"
+                    var line = "- **\(n.title)** `\(n.id)` (\(k.label.lowercased())"
                     if let a = n.aliases, !a.isEmpty { line += "; aka \(a.joined(separator: ", "))" }
                     line += ")"
                     let st = current.filter { $0.key.hasPrefix(n.id + ".") }.map { "\($0.key.dropFirst(n.id.count + 1))=\($0.value)" }.sorted()
@@ -524,7 +566,7 @@ enum RoadmapDigest {
             md += "## Open setups (must be paid off or deliberately dropped)\n\n"
             for th in open {
                 let by = accepted.filter { $0.kind == .plants && $0.to == th.id }.map { t($0.from) }
-                md += "- **\(th.title)**" + (th.summary.isEmpty ? "" : " — \(th.summary)") + (by.isEmpty ? "" : " _(set up by: \(by.joined(separator: "; ")))_") + "\n"
+                md += "- **\(th.title)** `\(th.id)`" + (th.summary.isEmpty ? "" : " — \(th.summary)") + (by.isEmpty ? "" : " _(set up by: \(by.joined(separator: "; ")))_") + "\n"
             }
             md += "\n"
         }

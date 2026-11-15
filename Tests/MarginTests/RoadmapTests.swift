@@ -95,7 +95,7 @@ final class RoadmapTests: XCTestCase {
         let men = RoadmapText.mentions(m, chapters: chapters, texts: { texts[$0] ?? "" })
         XCTAssertEqual(men["bran"], [0: 2])
         let md = RoadmapDigest.markdown(m, chapters: chapters, projectName: "Test", issues: [], name: { $0 })
-        XCTAssertTrue(md.contains("**Bran** (character; aka the Warden) status=dead"), md)
+        XCTAssertTrue(md.contains("**Bran** `bran` (character; aka the Warden) status=dead"), md)
         XCTAssertTrue(md.contains("## Open setups"))
         XCTAssertTrue(md.contains("`duel` **duel**"))
     }

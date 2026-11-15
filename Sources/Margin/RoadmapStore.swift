@@ -35,6 +35,10 @@ extension ProjectStore {
         }
         markUnseenAsProposed(seen: seen.map(Set.init))
         roadmap.prune()
+        if RoadLayout.isTower(roadmap) {
+            snapshotRoadmap(reason: "relayout")
+            for i in roadmap.nodes.indices { roadmap.nodes[i].x = nil; roadmap.nodes[i].y = nil }
+        }
         let unplaced = roadmap.nodes.contains { $0.x == nil || $0.y == nil }
         placeNewRoadNodes()
         if unplaced || seen == nil, !roadmap.nodes.isEmpty { saveRoadmap() } else { recheckRoadmap() }
@@ -300,9 +304,9 @@ extension ProjectStore {
         let judged = roadIssues.filter(\.forClaude)
         guard !todo.isEmpty || !judged.isEmpty else { return "" }
         var md = "## Story roadmap\n\n"
-        md += "Read `.margin/ROADMAP.md` first. Follow the roadmap rules in `.margin/README.md`; everything you add to `.margin/roadmap.json` is a proposal (`\"proposed\": true`).\n\n"
+        md += "Read `.margin/ROADMAP.md` first. Follow the roadmap rules in `.margin/README.md`: write your additions to `.margin/roadmap-add.json` (Margin merges them as proposals); never edit `roadmap.json`.\n\n"
         if !todo.isEmpty {
-            md += "**Map these chapters** (new or changed since last mapped) — add plot-relevant events, wires, threads and state changes, then set `mapped`:\n"
+            md += "**Map these chapters** (new or changed since last mapped) — add plot-relevant events, wires, threads and state changes, and list the chapter under `mapped`:\n"
             let shown = todo.prefix(15)
             md += shown.map { "- \($0)" }.joined(separator: "\n") + "\n"
             if todo.count > shown.count { md += "- …and \(todo.count - shown.count) more; do these first, the rest go in the next inbox.\n" }
@@ -318,9 +322,9 @@ extension ProjectStore {
     func copyRoadmapPrompt(writing: Bool) {
         let base = "\(projectName)/.margin"
         if writing {
-            copyPrompt("Before writing the next chapter of \(projectName), read \(base)/ROADMAP.md and the roadmap rules in \(base)/README.md. Don't contradict the cast status or what caused what, and move at least one open setup forward. After writing, add the chapter's plot-relevant events, wires, threads and state changes to \(base)/roadmap.json as proposals, and set its mapped hash.")
+            copyPrompt("Before writing the next chapter of \(projectName), read \(base)/ROADMAP.md and the roadmap rules in \(base)/README.md. Don't contradict the cast status or what caused what, and move at least one open setup forward. After writing, add the chapter's plot-relevant events, wires, threads and state changes to \(base)/roadmap-add.json (format in the README) and list the chapter under \"mapped\". Never edit roadmap.json itself.")
         } else {
-            copyPrompt("Map the chapters listed under “Story roadmap” in \(base)/inbox.md into \(base)/roadmap.json, following the roadmap rules in \(base)/README.md. Everything you add is a proposal.")
+            copyPrompt("Map the chapters listed under “Story roadmap” in \(base)/inbox.md into \(base)/roadmap-add.json, following the roadmap rules in \(base)/README.md. Everything you add is a proposal.")
         }
     }
 }

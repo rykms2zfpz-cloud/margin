@@ -151,6 +151,7 @@ struct ProjectSettings: Codable {
     var oneLinerMax: Double = 50
     var chapterMin: Int = 3500
     var chapterMax: Int = 4500
+    var spelling: String?          // "us" or "uk"; nil = read from the planning session / Style Guide
 }
 
 // MARK: - Files

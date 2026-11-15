@@ -113,6 +113,14 @@ struct TextPane: NSViewRepresentable {
             tv.isContinuousSpellCheckingEnabled = EditorPrefs.spellCheck
             tv.isGrammarCheckingEnabled = EditorPrefs.grammarCheck
             tv.isAutomaticSpellingCorrectionEnabled = false
+            // Check against the novel's own spelling (US or British) and never underline its canon names.
+            let checker = NSSpellChecker.shared
+            if let v = store.spellingVariant, checker.availableLanguages.contains(v.language) {
+                checker.automaticallyIdentifiesLanguages = false
+                _ = checker.setLanguage(v.language)
+            }
+            let canonWords = store.spellingKeep.flatMap { [$0, $0.prefix(1).uppercased() + $0.dropFirst()] }
+            if !canonWords.isEmpty { checker.setIgnoredWords(canonWords, inSpellDocumentWithTag: tv.spellCheckerDocumentTag) }
             tv.isAutomaticQuoteSubstitutionEnabled = EditorPrefs.smartQuotes
             tv.isAutomaticDashSubstitutionEnabled = EditorPrefs.smartDashes
             tv.isAutomaticTextReplacementEnabled = EditorPrefs.smartQuotes

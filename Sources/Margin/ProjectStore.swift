@@ -3,7 +3,7 @@ import AppKit
 import SwiftUI
 import Network
 
-enum ViewMode: String { case reader, source }
+enum ViewMode: String { case reader, source, preview }
 enum Activity: String, CaseIterable {
     case explorer, search, notes, similar, rules, style, plan, roadmap, claude, voice, history, learned, health, publish, book, feedback
     var icon: String {
@@ -93,6 +93,8 @@ final class ProjectStore: ObservableObject {
     @Published var openTabs: [String] = []
     @Published var activePath: String?
     @Published var modes: [String: ViewMode] = [:]
+    var readingFraction: [String: Double] = [:]   // where the e-book preview / editor was, per chapter (0…1)
+    var lastEditMode: [String: ViewMode] = [:]    // the mode to return to from the e-book preview
     @Published var drafts: [String: String] = [:]
     @Published var selection: Selection?
     @Published var scrollRequest: ScrollRequest?
@@ -134,6 +136,7 @@ final class ProjectStore: ObservableObject {
     @Published var roadCandidates: [RoadmapText.Candidate] = []
     @Published var roadFocus: RoadFocus?
     @Published var roadFindingNames = false
+    @Published var roadReviewOpen = false
     var roadSeen: Set<String> = []
 
     // Search, schedule
@@ -402,8 +405,10 @@ final class ProjectStore: ObservableObject {
     func toggleMode() {
         guard let p = activePath, !isVirtual(p) else { return }
         NotificationCenter.default.post(name: .marginFlushEdits, object: nil)
+        if mode(p) == .preview { setMode(lastEditMode[p] ?? .reader); return }
         if mode(p) == .source, drafts[p] != nil { save(p) }
         modes[p] = mode(p) == .reader ? .source : .reader
+        lastEditMode[p] = modes[p]
         revision += 1
     }
 
@@ -496,6 +501,8 @@ final class ProjectStore: ObservableObject {
         for p in openTabs where drafts[p] == nil { checkExternal(p) }
         adoptICloudConflicts()
         reloadRoadmapIfChanged()
+        importRoadmapAdditions()   // written by Claude outside Margin (e.g. in Claude Code)
+        importClaudeFlags()
         revision += 1
     }
 
@@ -891,7 +898,8 @@ final class ProjectStore: ObservableObject {
     | `learning.json` | What the author strikes and changes repeatedly. | Margin |
     | `history/` | Every version of every chapter ("steps"). `index.json` lists them. Never delete. | Margin |
     | `settings.json` | Voice-meter targets, chapter folder. | the author |
-    | `roadmap.json` | The story roadmap: a node graph of plot events, setups and the cast. Schema below. | the author, Claude (as proposals), Margin |
+    | `roadmap.json` | The story roadmap: a node graph of plot events, setups and the cast. Schema below. **Claude: don't read or edit it** — write `roadmap-add.json`. | the author, Margin |
+    | `roadmap-add.json` | Claude's additions to the roadmap: `{"nodes": [], "links": [], "mapped": ["<chapter path>"], "cardsDone": ["<card id>"], "chapters": {"<chapter path>": {"synopsis": "…"}}}`. Margin merges it into `roadmap.json` as proposals and empties it. | Claude |
     | `lessons.md` | The author's standing editing lessons (from proofreading rounds). **Read before writing or editing.** | the author, Margin (PDF import) |
     | `brief.md` | Compact writing brief from the planning session: core, voice, craft, world rules, cast, plan. **Read it instead of the full Story Bible / Style Guide**; open those only for a missing detail. | Margin (read-only) |
     | `setup.json` | The planning session's decisions (source of the brief and the planning documents). | Margin |
@@ -909,7 +917,7 @@ final class ProjectStore: ObservableObject {
 
     The roadmap is the story's continuity safeguard. **Before** writing or revising a chapter, read `ROADMAP.md`
     (cast status, open setups, what caused what) and don't contradict it. **In the same pass** as any chapter you write or
-    revise, add what changed to `roadmap.json`:
+    revise, write what changed to `roadmap-add.json` (Margin merges it into `roadmap.json` as proposals; never edit `roadmap.json` itself):
 
     - **Event nodes** only for plot-relevant events — things that change something later (a decision, reveal, loss, promise,
       betrayal, power gained). Usually 3–8 per chapter. Not every scene.
@@ -920,12 +928,12 @@ final class ProjectStore: ObservableObject {
       that involves an entity whose status is dead / gone / missing / captured / destroyed / lost / sealed.
     - The planning layer lives in the same file: `"chapters": {"<chapter path>": {"synopsis", "pov", "status", "color", "beat"}}`,
       `"cards": [{"id", "title", "synopsis", "beat", "order", "origin": "claude"}]` (planned, unwritten chapters, in order) and
-      `"plan": {"template"}`. When asked to write "the next chapter", write the first card in `cards` and then remove it.
+      `"plan": {"template"}`. When asked to write "the next chapter", write the first card in `cards` then list its id under `cardsDone`.
     - New characters, places, items and lore rules get their own nodes (`aliases` for nicknames).
-    - Set `"proposed": true`, `"origin": "claude"` on everything you add, and put your reasoning in `"comment"`. The author accepts or
-      rejects each proposal in Margin. Don't edit or delete accepted nodes: add a `comment` on them to suggest a change.
+    - Everything you add is a proposal; put your reasoning or your question for the author in `"comment"`. The author settles each
+      proposal in Margin. To suggest a change to an existing node, add `{"id": "<its id>", "comment": "…"}` to `nodes` (wire by the ids in `ROADMAP.md`).
     - Anchor nodes to the text: `"chapter": "<chapter path>"`, `"anchor": {"quote": "<exact text from the chapter>"}`.
-    - When a chapter is fully mapped, set `"mapped": {"<chapter path>": "<sha256 of the file>"}` (`shasum -a 256 <file>`).
+    - When a chapter is fully mapped, list its path under `"mapped"` — Margin records the file's hash.
     - Leave `x` / `y` out — Margin places new nodes.
 
     Only `id`, `kind` and `title` are required. Node: `{ "id": "ev-ambush-at-ford", "kind": "event|thread|character|place|item|lore", "title": "…", "summary": "…", "chapter": "…",

@@ -17,6 +17,7 @@ struct ContentView: View {
         }
         .sheet(item: $store.preview) { v in VersionPreview(version: v) }
         .sheet(isPresented: $store.showTutorial) { TutorialView().environmentObject(store) }
+        .sheet(isPresented: $store.roadReviewOpen) { RoadmapReviewSheet().environmentObject(store) }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             store.refreshOnActivate()
         }
@@ -551,8 +552,12 @@ struct EditorArea: View {
             } else if let p = store.activePath {
                 if !store.focusMode { Breadcrumb(path: p) }
                 ConflictBanner(path: p)
-                TextPane(store: store, path: p, mode: store.mode(p))
-                    .id(p + store.mode(p).rawValue)
+                if store.mode(p) == .preview {
+                    EbookPreview(path: p).id(p + "preview")
+                } else {
+                    TextPane(store: store, path: p, mode: store.mode(p))
+                        .id(p + store.mode(p).rawValue)
+                }
             } else {
                 Text("Open a chapter from the Explorer").foregroundStyle(Theme.dim).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -569,7 +574,7 @@ struct TabBar: View {
                 ForEach(store.openTabs, id: \.self) { p in
                     let active = p == store.activePath
                     HStack(spacing: 6) {
-                        Image(systemName: p.hasPrefix("web:") ? "globe" : p == ProjectStore.roadmapTab ? "point.3.connected.trianglepath.dotted" : p == ProjectStore.bookTab ? "book.pages" : p == ProjectStore.planTab ? "rectangle.grid.3x2" : (store.mode(p) == .reader ? "book" : "chevron.left.forwardslash.chevron.right")).font(.system(size: 10))
+                        Image(systemName: p.hasPrefix("web:") ? "globe" : p == ProjectStore.roadmapTab ? "point.3.connected.trianglepath.dotted" : p == ProjectStore.bookTab ? "book.pages" : p == ProjectStore.planTab ? "rectangle.grid.3x2" : (store.mode(p) == .reader ? "book" : store.mode(p) == .preview ? "book.pages" : "chevron.left.forwardslash.chevron.right")).font(.system(size: 10))
                             .foregroundStyle(Theme.rule)
                         Text(p.hasPrefix("web:") ? "Reader platforms" : p == ProjectStore.roadmapTab ? "Story roadmap" : p == ProjectStore.bookTab ? "Book preview" : p == ProjectStore.planTab ? "Plan" : store.displayName(p)).font(Theme.ui).foregroundStyle(active ? .white : Theme.dim).lineLimit(1)
                         Button { store.closeTab(p) } label: {
@@ -598,9 +603,10 @@ struct Breadcrumb: View {
             Text(store.projectName); Image(systemName: "chevron.right").font(.system(size: 8))
             Text(path.replacingOccurrences(of: "/", with: "  ›  "))
             Spacer()
-            Picker("", selection: Binding(get: { store.mode(path) }, set: { m in if m != store.mode(path) { store.toggleMode() } })) {
-                Text("Write").tag(ViewMode.reader); Text("Markdown").tag(ViewMode.source)
-            }.pickerStyle(.segmented).labelsHidden().frame(width: 150).controlSize(.small)
+            Picker("", selection: Binding(get: { store.mode(path) }, set: { store.setMode($0, for: path) })) {
+                Text("Write").tag(ViewMode.reader); Text("Markdown").tag(ViewMode.source); Text("E-book").tag(ViewMode.preview)
+            }.pickerStyle(.segmented).labelsHidden().frame(width: 220).controlSize(.small)
+            .help("⌥⌘1 Write · ⌥⌘2 Markdown · ⌥⌘3 E-book preview (⌘E toggles Write / Markdown)")
         }
         .font(Theme.uiSmall).foregroundStyle(Theme.dim)
         .padding(.horizontal, 14).frame(height: 26)
@@ -715,7 +721,14 @@ struct CanonSection: View {
                                 .frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
                         }.buttonStyle(.plain)
                     }
-                    Text("Checked offline against the bible, glossary and roadmap — highlighted in orange in the text.").font(.system(size: 10)).foregroundStyle(Theme.dim)
+                    let spell = store.spellingHits(p).filter { !$0.soft }.count
+                    if spell > 0, let v = store.spellingVariant {
+                        SmallButton(title: "Fix \(spell) \(v.label) spelling\(spell == 1 ? "" : "s")", icon: "textformat.abc", prominent: true) {
+                            let n = store.fixSpelling(p)
+                            store.toast = "Fixed \(n) word\(n == 1 ? "" : "s") — one step in History."
+                        }.help("Changes only words with one clear \(v.label) spelling; canon names are never touched.")
+                    }
+                    Text("Checked offline against the bible, glossary, roadmap and the novel's \(store.spellingVariant?.label ?? "") spelling — highlighted in orange in the text.").font(.system(size: 10)).foregroundStyle(Theme.dim)
                 }.padding(.horizontal, 12).padding(.bottom, 8)
             }
         }

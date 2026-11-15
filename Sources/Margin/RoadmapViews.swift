@@ -109,7 +109,8 @@ struct RoadmapCanvas: View {
             Button("Tidy") { confirmTidy = true }.buttonStyle(.plain).foregroundStyle(Theme.rule)
             Spacer()
             if store.roadProposalCount > 0 {
-                Text("\(store.roadProposalCount) proposed by Claude").foregroundStyle(Theme.note)
+                Button { store.roadReviewOpen = true } label: { Label("Review \(store.roadProposalCount) from Claude", systemImage: "rectangle.stack.badge.person.crop") }
+                    .buttonStyle(.plain).foregroundStyle(Theme.note).help("Settle each proposal: add, merge into an existing node, or leave out — with your thoughts for Claude.")
                 Button("Accept all") { store.acceptAllRoadProposals() }.buttonStyle(.plain).foregroundStyle(Theme.good)
                 Button("Reject all") { store.rejectAllRoadProposals() }.buttonStyle(.plain).foregroundStyle(Theme.strike)
                 Divider().frame(height: 14)
@@ -198,6 +199,14 @@ struct RoadmapCanvas: View {
     var columnHeader: some View {
         Canvas { ctx, sz in
             ctx.fill(Path(CGRect(x: 0, y: 0, width: sz.width, height: 22)), with: .color(Color(hex: 0x1A1A1A).opacity(0.92)))
+            let shelfX = store.roadmap.nodes.compactMap(\.x).filter { $0 < -RoadLayout.shelfGap / 2 }
+            if let lo = shelfX.min(), let hi = shelfX.max() {
+                let a = toScreen(CGPoint(x: lo, y: 0)).x, b = toScreen(CGPoint(x: hi + RoadLayout.width, y: 0)).x
+                if b > 0 && a < sz.width {
+                    ctx.draw(Text("Cast, world & setups not tied to a chapter yet").font(.system(size: 11, weight: .medium)).foregroundColor(Theme.note),
+                             at: CGPoint(x: min(max((a + b) / 2, 140), sz.width - 140, toScreen(.zero).x - 200), y: 11))
+                }
+            }
             let every = max(1, Int((110 / (RoadLayout.column * scale)).rounded(.up)))
             for (i, c) in store.chapters.enumerated() where i % every == 0 {
                 let x = toScreen(CGPoint(x: Double(i) * RoadLayout.column + RoadLayout.width / 2, y: 0)).x
@@ -691,6 +700,8 @@ struct RoadmapPanel: View {
             if !looseLinks.isEmpty {
                 Text("+ \(looseLinks.count) new wire\(looseLinks.count == 1 ? "" : "s") between existing nodes").font(Theme.uiSmall).foregroundStyle(Theme.dim).padding(.horizontal, 12)
             }
+            SmallButton(title: "Review one by one…", icon: "rectangle.stack.badge.person.crop", prominent: true) { store.roadReviewOpen = true }
+                .padding(.horizontal, 12).padding(.top, 4)
             HStack {
                 SmallButton(title: "Accept all", icon: "checkmark") { store.acceptAllRoadProposals() }
                 SmallButton(title: "Reject all", icon: "xmark") { store.rejectAllRoadProposals() }

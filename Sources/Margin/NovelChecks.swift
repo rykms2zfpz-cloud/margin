@@ -303,6 +303,14 @@ struct Canon {
 
     var isEmpty: Bool { names.isEmpty && banned.isEmpty }
 
+    /// The main narration's POV: whichever of "first" / "third" person comes first ("First person … interludes in close third" is first).
+    static func isThirdPerson(_ pov: String) -> Bool {
+        let t = pov.lowercased()
+        guard let third = t.range(of: "third")?.lowerBound else { return false }
+        if let first = t.range(of: "first person")?.lowerBound ?? t.range(of: "first-person")?.lowerBound { return third < first }
+        return true
+    }
+
     /// `established`: true if a name already appears in another chapter (then it isn't new).
     static func scan(_ text: String, canon c: Canon, established: (String) -> Bool = { _ in false }) -> [CanonHit] {
         guard !c.isEmpty else { return [] }
@@ -368,7 +376,7 @@ extension ProjectStore {
             for l in ["characters", "cast", "places", "factions", "terms"] { c.names += s.entries(l).map(\.name) }
             for t in s.entries("terms") { if let sp = t.fields["caps"], !sp.isEmpty, sp.lowercased() == t.name.lowercased() { c.caps[sp.lowercased()] = sp } }
             c.banned = s.entries("banned").map(\.name).filter { !$0.contains(" ") || $0.count < 30 }
-            c.thirdPerson = s.value("style.pov").lowercased().contains("third")
+            c.thirdPerson = Canon.isThirdPerson(s.value("style.pov"))
             c.flagNewNames = s.done
         }
         for n in roadmap.nodes where n.kind.isEntity && !n.isProposed { c.names += n.names }
@@ -383,7 +391,12 @@ extension ProjectStore {
         let key = sha(t) + revisionForCanon
         if let c = canonHitCache[path], c.0 == key { return c.1 }
         let others = chapters.map(\.path).filter { $0 != path }
-        let hits = Canon.scan(t, canon: canon) { name in others.contains { self.text($0).contains(name) } }
+        var hits = Canon.scan(t, canon: canon) { name in others.contains { self.text($0).contains(name) } }
+        if let v = spellingVariant {
+            hits += Spelling.scan(t, variant: v, keep: spellingKeep).map {
+                CanonHit(range: $0.range, message: "⚠ Spelling (\(v.label)): “\($0.word)” → “\($0.fix)”\($0.soft ? " (your call)" : "").", severity: $0.soft ? .warning : .error)
+            }
+        }
         canonHitCache[path] = (key, hits)
         return hits
     }
@@ -399,9 +412,12 @@ extension ProjectStore {
         for f in flags {
             let q = f.quote ?? ""
             let ns = text(f.path) as NSString
-            let r = q.isEmpty ? NSRange(location: NSNotFound, length: 0) : ns.range(of: q)
+            var r = q.isEmpty ? NSRange(location: NSNotFound, length: 0) : ns.range(of: q)
+            if r.location == NSNotFound, !q.isEmpty, let v = spellingVariant {   // the quote may predate Margin's spelling fix
+                r = ns.range(of: Spelling.fix(q, variant: v, keep: spellingKeep).0)
+            }
             let anchor = r.location == NSNotFound ? Anchor(quote: "", prefix: "", suffix: "", hint: 0)
-                : Anchor(quote: q, prefix: ns.substring(with: NSRange(location: max(0, r.location - Anchor.contextLength), length: min(Anchor.contextLength, r.location))),
+                : Anchor(quote: ns.substring(with: r), prefix: ns.substring(with: NSRange(location: max(0, r.location - Anchor.contextLength), length: min(Anchor.contextLength, r.location))),
                          suffix: ns.substring(with: NSRange(location: NSMaxRange(r), length: min(Anchor.contextLength, ns.length - NSMaxRange(r)))), hint: r.location)
             annotations.append(Annotation(path: f.path, kind: .note, anchor: anchor, note: "❓ Claude: \(f.note)"))
         }
