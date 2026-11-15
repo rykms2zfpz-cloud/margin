@@ -6,6 +6,11 @@ struct MarginApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
     @StateObject private var store = ProjectStore()
 
+    init() {
+        // Highlights in Write mode explain themselves on hover: show those tooltips after a short pause, not macOS's long default.
+        UserDefaults.standard.register(defaults: ["NSInitialToolTipDelay": 350])
+    }
+
     var body: some Scene {
         WindowGroup("Margin") {
             ContentView()
@@ -65,9 +70,7 @@ struct MarginApp: App {
                 Button("Find Similar Spots") { store.findSimilarFromSelection() }.keyboardShortcut("f", modifiers: [.command, .shift])
                 Divider()
                 Button("Toggle Write / Markdown") { store.toggleMode() }.keyboardShortcut("e")
-                Button("Write Mode") { store.setMode(.reader) }.keyboardShortcut("1", modifiers: [.command, .option])
-                Button("Markdown Mode") { store.setMode(.source) }.keyboardShortcut("2", modifiers: [.command, .option])
-                Button("E-book Preview") { store.togglePreview() }.keyboardShortcut("3", modifiers: [.command, .option])
+                Button("Toggle E-book View") { store.togglePreview() }.keyboardShortcut("e", modifiers: [.command, .shift])
                 Button(store.readingFullscreen ? "Leave Full-Screen Reading" : "Read Full Screen") { store.toggleReadingFullscreen() }.keyboardShortcut("r", modifiers: [.command, .control])
                 Button("Scan Rules in Chapter") { store.scanRules(allChapters: false); store.activity = .rules }.keyboardShortcut("r", modifiers: [.command, .shift])
                 Button("Send Open Items to Claude Inbox") { store.exportInbox() }.keyboardShortcut("i", modifiers: [.command, .shift])

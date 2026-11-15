@@ -12,7 +12,7 @@ Margin is built for one job: getting a long story from draft to posted chapter w
 |---|---|
 | **Start a new novel** | A guided planning session before the first chapter: brainstorm with Claude one decision at a time — the problem, 1–5 concrete suggestions, and room for your own thoughts (Claude re-asks with new options when your comment changes things). Margin fills the Story Bible, Style Guide and Series Plan and builds the roadmap live. Offline checks after every answer (look-alike or unknown names, POV not in the cast, setups without a real payoff, idle characters, unusable targets) plus Claude's own flags block the finish until a final coherence review comes back clean. Two depths: *Essentials* (bible, style, spine, arc 1, opening chapters) or a *Complete series plan* for multi-million-word serials (scale & word budget, world history, a fixed power ladder, the hidden villain plan and every arc's antagonist, relationship arcs, ending and load-bearing beats, mysteries with truth/clues/reveal arc, every arc, planned fates) — checked for order: clues before reveals, nobody acting after their death, the ladder climbing in arc order. Ends with a compact writing brief (`.margin/brief.md`) so writing chapters costs few tokens. Each turn is a small JSON exchange with no tools and a short system prompt, resumed from the prompt cache. |
 | **Canon check** | While writing, chapters are checked offline against the plan and roadmap: misspelled canon names, names that aren't in the bible, style-sheet spellings, banned words, first-person slips in a third-person story — highlighted in orange. Anything Claude wasn't sure about while writing is flagged on the passage instead of guessed. US/British spelling slips are flagged with a one-click fix, and fixed automatically in Claude's chapters. |
-| **E-book view** | A third mode next to Write and Markdown: the chapter paginated as on a phone, e-reader or tablet — or full screen like Apple Books, two pages side by side (⌃⌘R) — in your book theme, on paper, sepia or night pages. Type, format, strike and add notes right on the page; pages turn with ← and →. ⌥⌘1 / ⌥⌘2 / ⌥⌘3 switch modes and keep your place. |
+| **E-book view** | A third mode next to Write and Markdown: the chapter paginated as on a phone, e-reader or tablet — or full screen like Apple Books, two pages side by side (⌃⌘R) — in your book theme, on paper, sepia or night pages. Type, format, strike and add notes right on the page; pages turn with ← and →. ⌘E (Write ↔ Markdown) and ⌘⇧E (E-book on/off) switch modes and keep your place. |
 | **Write mode** | A real word processor: write and edit chapters formatted exactly as readers see them — bold, italic, chapter titles and headings, boxed system windows, lists, scene breaks — and Margin saves clean Markdown. Untouched paragraphs are written back byte for byte. Spelling & grammar as you type, smart quotes/dashes (optional), Find & Replace (⌘F / ⌥⌘F), undo, read aloud (⌥⌘R), print / PDF (⌘P), font, size, spacing and line-width settings, typewriter scrolling, focus-paragraph dimming and distraction-free mode (⌘⇧D). Toggle to raw Markdown with ⌘E. |
 | **Search & replace** | Across every chapter, with whole-word, case and regex options; each changed file gets its own history step. |
 | **Style check** | Built-in editing knowledge (filter words, clichés, redundancies, dialogue-tag habits, echoes, rhythm, phone-length paragraphs, typography) that learns from you: every fix raises a check's confidence, every "fine as it is" lowers it — across all your novels and per novel. Only checks Margin is confident you care about are underlined. |
@@ -89,7 +89,9 @@ My Novel/
 | ⌘⇧D | Distraction-free |
 | ⌘P | Print / save as PDF |
 | ⌘O | Open novel folder |
-| ⌘E | Reader ⇄ Source |
+| ⌘E | Write ⇄ Markdown |
+| ⌘⇧E | E-book view on/off |
+| ⌃⌘R | Read full screen (Esc to leave) |
 | ⌘S | Save |
 | ⌘⇧X | Strike through selection (again to remove) |
 | ⌘⇧N | Note on selection |

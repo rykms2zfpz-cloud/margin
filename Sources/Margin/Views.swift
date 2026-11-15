@@ -612,7 +612,7 @@ struct Breadcrumb: View {
             Picker("", selection: Binding(get: { store.mode(path) }, set: { store.setMode($0, for: path) })) {
                 Text("Write").tag(ViewMode.reader); Text("Markdown").tag(ViewMode.source); Text("E-book").tag(ViewMode.preview)
             }.pickerStyle(.segmented).labelsHidden().frame(width: 220).controlSize(.small)
-            .help("⌥⌘1 Write · ⌥⌘2 Markdown · ⌥⌘3 E-book preview (⌘E toggles Write / Markdown)")
+            .help("⌘E Write ↔ Markdown · ⌘⇧E E-book on/off")
         }
         .font(Theme.uiSmall).foregroundStyle(Theme.dim)
         .padding(.horizontal, 14).frame(height: 26)

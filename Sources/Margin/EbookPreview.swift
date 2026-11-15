@@ -7,7 +7,7 @@ import WebKit
 // two pages side by side — paginated, in the book theme from the Book panel, on paper, sepia or night pages.
 // It is also an editor: click into the text and type, ⌘B / ⌘I, select and strike (⌘⇧X) or note (⌘⇧N) exactly as in
 // Write mode; edits go back into the chapter's Markdown (unchanged paragraphs byte for byte, see EbookDoc).
-// Pages turn only with ← and →. ⌥⌘1 / ⌥⌘2 / ⌥⌘3 switch Write / Markdown / E-book and keep your place; ⌃⌘R reads full screen.
+// Pages turn only with ← and →. ⌘E (Write ↔ Markdown) and ⌘⇧E (E-book on/off) switch modes and keep your place; ⌃⌘R reads full screen.
 
 enum ReaderDevice: String, CaseIterable, Identifiable {
     case phone, ereader, tablet
@@ -52,7 +52,7 @@ extension ProjectStore {
         }
     }
 
-    /// ⌥⌘3 and the toolbar: into the preview, or back to the mode you came from.
+    /// ⌘⇧E and the toolbar: into the preview, or back to the mode you came from.
     func togglePreview() {
         guard let p = activePath, !isVirtual(p) else { return }
         setMode(mode(p) == .preview ? (lastEditMode[p] ?? .reader) : .preview)
@@ -107,7 +107,12 @@ extension ProjectStore {
         ::selection { background: \(paper == .night ? "rgba(232,176,75,.35)" : "rgba(181,101,29,.22)"); }
         ::highlight(m-strike) { text-decoration: line-through; text-decoration-color: #D9534F; color: #C0392B; }
         ::highlight(m-note) { background-color: \(paper == .night ? "rgba(232,176,75,.28)" : "rgba(255,196,0,.32)"); }
-        ::highlight(m-flag) { text-decoration: underline wavy #E8890C; }
+        ::highlight(m-flag) { background-color: rgba(255,140,0,.22); text-decoration: underline wavy #E8890C; }
+        ::highlight(m-similar) { background-color: rgba(209,134,22,.25); }
+        ::highlight(m-rule) { text-decoration: underline solid #2E9BDA; }
+        ::highlight(m-learned) { text-decoration: underline dotted #A665A3; }
+        ::highlight(m-style) { text-decoration: underline dashed #C9A45C; }
+        ::highlight(m-codex) { text-decoration: underline dotted rgba(90,140,200,.7); }
         #foot { position: fixed; bottom: 2.6vh; left: 0; right: 0; display: flex; justify-content: \(spread ? "space-around" : "center");
           font: 11px -apple-system, sans-serif; color: \(paper.dim); -webkit-user-select: none; pointer-events: none; }
         #spine { position: fixed; top: 0; bottom: 0; left: calc(50vw - 30px); width: 60px; pointer-events: none;
@@ -264,7 +269,7 @@ extension ProjectStore {
         function setMarks(list) {
           marks = list;
           if (!window.CSS || !CSS.highlights) return;
-          const g = {strike: [], note: [], flag: []};
+          const g = {strike: [], note: [], flag: [], similar: [], rule: [], learned: [], style: [], codex: []};
           for (const m of list) {
             const a = domAt(m.a), z = domAt(m.z); if (!a || !z) continue;
             const r = document.createRange();
@@ -275,9 +280,10 @@ extension ProjectStore {
         }
         document.addEventListener('mousemove', e => {
           const c = document.caretRangeFromPoint && document.caretRangeFromPoint(e.clientX, e.clientY);
-          const hit = c && marks.find(m => m.note && m.range && m.range.isPointInRange(c.startContainer, c.startOffset));
-          if (!hit) { bubble.style.display = 'none'; return; }
-          bubble.textContent = hit.note; bubble.style.display = 'block';
+          const hits = c ? marks.filter(m => m.note && m.range && m.range.isPointInRange(c.startContainer, c.startOffset)
+                                                && !(m.range.endContainer === c.startContainer && m.range.endOffset === c.startOffset)) : [];
+          if (!hits.length) { bubble.style.display = 'none'; return; }
+          bubble.textContent = [...new Set(hits.map(m => m.note))].join('\\n\\n'); bubble.style.whiteSpace = 'pre-line'; bubble.style.display = 'block';
           bubble.style.left = Math.min(e.clientX + 12, window.innerWidth - 300) + 'px'; bubble.style.top = (e.clientY + 16) + 'px';
         });
 
@@ -287,22 +293,29 @@ extension ProjectStore {
         """
     }
 
-    /// Strikes, notes and canon flags of a chapter as page positions.
+    /// Everything Write mode highlights in a chapter — strikes, notes, flags, rule matches, style checks, similar spots,
+    /// codex names — as page positions, each with the reason shown when you hover it.
     func ebookMarks(_ path: String) -> String {
-        let doc = EbookDoc(text(path))
-        let ns = text(path) as NSString
+        let t = text(path)
+        let doc = EbookDoc(t)
         var out: [[String: Any]] = []
-        func add(_ kind: String, _ r: NSRange, _ note: String?) {
-            guard let a = doc.point(at: r.location), let z = doc.point(at: NSMaxRange(r), end: true), (a.b, a.o) < (z.b, z.o) || a.b < z.b else { return }
-            var m: [String: Any] = ["kind": kind, "a": ["b": a.b, "o": a.o], "z": ["b": z.b, "o": z.o]]
-            if let note, !note.isEmpty { m["note"] = note }
-            out.append(m)
+        func add(_ kind: String, _ r: NSRange, _ why: String) {
+            guard r.length > 0, let a = doc.point(at: r.location), let z = doc.point(at: NSMaxRange(r), end: true), a.b < z.b || (a.b == z.b && a.o < z.o) else { return }
+            out.append(["kind": kind, "a": ["b": a.b, "o": a.o], "z": ["b": z.b, "o": z.o], "note": why])
         }
-        for a in annotations(for: path) where !a.resolved {
-            guard let r = a.anchor.resolve(in: ns) else { continue }
-            add(a.kind == .strike ? "strike" : "note", r, a.kind == .note ? a.note : nil)
+        for o in overlays(for: path, text: t).prefix(600) {
+            switch o {
+            case let .strike(r, _): add("strike", r, "Struck — select it and press ⌘⇧X again to undo")
+            case let .note(r, id): add("note", r, "Note: " + (annotations.first { $0.id == id }?.note ?? ""))
+            case let .flag(r, why): add("flag", r, why)
+            case let .similar(r): add("similar", r, "Similar to something you struck")
+            case let .rule(r): add("rule", r, "Rule match — see the Rules panel")
+            case let .learned(r): add("learned", r, "You've cut this before")
+            case let .style(r, why): add("style", r, why)
+            case let .codex(r, why): add("codex", r, why)
+            case .focus: break
+            }
         }
-        if chapters.contains(where: { $0.path == path }) { for h in canonHits(path).prefix(200) { add("flag", h.range, h.message) } }
         let d = (try? JSONSerialization.data(withJSONObject: out)) ?? Data("[]".utf8)
         return String(decoding: d, as: UTF8.self)
     }

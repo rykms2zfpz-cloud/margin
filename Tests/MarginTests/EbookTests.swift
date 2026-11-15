@@ -53,3 +53,22 @@ final class EbookTests: XCTestCase {
         XCTAssertTrue(h.contains("contenteditable=\"false\""))
     }
 }
+
+import JavaScriptCore
+
+@MainActor final class EbookScriptTests: XCTestCase {
+    /// The page script must compile (a syntax error leaves the e-book view without pages, marks or editing).
+    func testPageScriptCompiles() {
+        for spread in [false, true] {
+            let ctx = JSContext()!
+            var err: String?
+            ctx.exceptionHandler = { _, e in err = e?.toString() }
+            let js = ProjectStore.ebookScript(spread: spread)
+                .replacingOccurrences(of: "goFraction(START)", with: "goFraction(0)")
+                .replacingOccurrences(of: "setMarks(MARKS)", with: "setMarks([{\"kind\":\"style\",\"a\":{\"b\":0,\"o\":0},\"z\":{\"b\":0,\"o\":3},\"note\":\"“x” → \\\"y\\\"\"}])")
+            ctx.setObject(js, forKeyedSubscript: "src" as NSString)
+            ctx.evaluateScript("new Function(src)")
+            XCTAssertNil(err, "spread \(spread): \(err ?? "")")
+        }
+    }
+}

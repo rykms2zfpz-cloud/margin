@@ -652,6 +652,53 @@ struct TextPane: NSViewRepresentable {
 final class MarginTextView: NSTextView {
     var sanitizePaste: ((NSAttributedString) -> NSAttributedString?)?
 
+    // MARK: Why is this highlighted? — a bubble on hover, at once (macOS tooltips come late or not at all in text views).
+    private var hoverArea: NSTrackingArea?
+    private lazy var bubbleLabel: NSTextField = {
+        let f = NSTextField(wrappingLabelWithString: "")
+        f.font = .systemFont(ofSize: 12); f.textColor = .white; f.drawsBackground = false
+        f.isBezeled = false; f.isEditable = false; f.isSelectable = false; f.maximumNumberOfLines = 0
+        return f
+    }()
+    private lazy var bubble: NSView = {
+        let v = NSView()
+        v.wantsLayer = true; v.layer?.backgroundColor = NSColor(white: 0.16, alpha: 0.97).cgColor; v.layer?.cornerRadius = 8
+        v.layer?.borderColor = NSColor(white: 1, alpha: 0.08).cgColor; v.layer?.borderWidth = 1
+        v.shadow = { let s = NSShadow(); s.shadowBlurRadius = 10; s.shadowColor = NSColor(white: 0, alpha: 0.4); return s }()
+        v.addSubview(bubbleLabel); v.isHidden = true
+        return v
+    }()
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let a = hoverArea { removeTrackingArea(a) }
+        let a = NSTrackingArea(rect: visibleRect, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)
+        addTrackingArea(a); hoverArea = a
+    }
+
+    override func mouseMoved(with e: NSEvent) {
+        super.mouseMoved(with: e)
+        let p = convert(e.locationInWindow, from: nil)
+        guard let lm = layoutManager, let tc = textContainer, let ts = textStorage, ts.length > 0 else { hideBubble(); return }
+        let inContainer = NSPoint(x: p.x - textContainerOrigin.x, y: p.y - textContainerOrigin.y)
+        var frac: CGFloat = 0
+        let g = lm.glyphIndex(for: inContainer, in: tc, fractionOfDistanceThroughGlyph: &frac)
+        let glyphRect = lm.boundingRect(forGlyphRange: NSRange(location: g, length: 1), in: tc)
+        let i = lm.characterIndexForGlyph(at: g)
+        guard glyphRect.contains(inContainer), i < ts.length, let tip = ts.attribute(.toolTip, at: i, effectiveRange: nil) as? String, !tip.isEmpty else { hideBubble(); return }
+        if bubble.superview !== self { addSubview(bubble) }
+        bubbleLabel.stringValue = tip
+        bubbleLabel.preferredMaxLayoutWidth = 300
+        let size = bubbleLabel.fittingSize
+        bubbleLabel.frame = NSRect(x: 10, y: 6, width: size.width, height: size.height)
+        bubble.frame = NSRect(x: min(p.x + 12, bounds.maxX - size.width - 32), y: p.y + 18, width: size.width + 20, height: size.height + 12)
+        bubble.isHidden = false
+    }
+
+    override func mouseExited(with e: NSEvent) { super.mouseExited(with: e); hideBubble() }
+    override func keyDown(with e: NSEvent) { hideBubble(); super.keyDown(with: e) }
+    private func hideBubble() { if !bubble.isHidden { bubble.isHidden = true } }
+
     private static let textTypes: Set<NSPasteboard.PasteboardType> = [.rtf, .rtfd, .html, .string, .init("public.utf8-plain-text"), .init("Apple Web Archive pasteboard type"), .init("com.apple.webarchive"), .init("NeXT Rich Text Format v1.0 pasteboard type")]
 
     override func readSelection(from pboard: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
