@@ -42,6 +42,7 @@ extension ProjectStore {
         let unplaced = roadmap.nodes.contains { $0.x == nil || $0.y == nil }
         placeNewRoadNodes()
         if unplaced || seen == nil, !roadmap.nodes.isEmpty { saveRoadmap() } else { recheckRoadmap() }
+        dropWrittenCards()
         jsonMTimes[Self.roadmapFile] = mtime(Self.roadmapFile)
     }
 
@@ -79,6 +80,42 @@ extension ProjectStore {
         store(Array(roadSeen).sorted(), Self.seenFile)
         recheckRoadmap()
         writeDigest()
+    }
+
+    /// A chapter was deleted: its proposals and events go (a copy of the roadmap is kept in history first);
+    /// accepted characters, places, lore and threads stay, since other chapters may lean on them.
+    @discardableResult
+    func forgetChapterInRoadmap(_ path: String) -> Int {
+        guard roadLoadError == nil else { return 0 }
+        let gone = Set(roadmap.nodes.filter { $0.chapter == path && ($0.isProposed || $0.kind == .event) }.map(\.id))
+        let touched = !gone.isEmpty || roadmap.mapped[path] != nil || roadmap.chapters[path] != nil
+        guard touched else { return 0 }
+        snapshotRoadmap(reason: "delete-chapter")
+        roadmap.nodes.removeAll { gone.contains($0.id) }
+        roadmap.links.removeAll { gone.contains($0.from) || gone.contains($0.to) }
+        for i in roadmap.nodes.indices where roadmap.nodes[i].chapter == path { roadmap.nodes[i].chapter = nil }
+        roadmap.mapped[path] = nil
+        roadmap.chapters[path] = nil
+        saveRoadmap()
+        return gone.count
+    }
+
+    /// Plan cards whose chapter already exists (same title as a chapter file) are done: drop them, so "write the
+    /// next chapter" can never pick a chapter that is already written.
+    @discardableResult
+    func dropWrittenCards() -> [String] {
+        guard roadLoadError == nil, !roadmap.cards.isEmpty else { return [] }
+        func key(_ s: String) -> String { s.lowercased().unicodeScalars.filter(CharacterSet.alphanumerics.contains).map(String.init).joined() }
+        let written = Set(chapters.map { c -> String in
+            let name = ((c.path as NSString).lastPathComponent as NSString).deletingPathExtension
+            return key(name.range(of: " - ").map { String(name[$0.upperBound...]) } ?? name)
+        })
+        let done = roadmap.cards.filter { !key($0.title).isEmpty && written.contains(key($0.title)) }
+        guard !done.isEmpty else { return [] }
+        let ids = Set(done.map(\.id))
+        roadmap.cards.removeAll { ids.contains($0.id) }
+        saveRoadmap()
+        return done.map(\.title)
     }
 
     /// Keeps a copy of roadmap.json in history before outside changes land, so nothing is ever lost.

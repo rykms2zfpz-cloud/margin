@@ -168,6 +168,8 @@ extension ProjectStore {
     func writeChapters(count: Int, brief: String, done: Int = 0) {
         let total = max(1, count)
         if done == 0 && total > 1 { claudeBatch = (1, total) }
+        let skipped = dropWrittenCards()
+        if !skipped.isEmpty { claudeLog.append(ClaudeLine(kind: .tool, text: "Skipped plan cards already written: \(skipped.joined(separator: ", "))")) }
         let card = brief.isEmpty ? planCardsSorted.first : nil
         let path = nextChapterPath(title: card?.title)
         var authorBrief = brief

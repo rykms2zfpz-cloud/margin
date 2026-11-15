@@ -219,6 +219,11 @@ struct ExplorerPanel: View {
             if store.drafts[d.path] != nil { Circle().fill(Color.white).frame(width: 7, height: 7) }
             if n > 0 { Text("\(n)").font(Theme.uiSmall).foregroundStyle(Theme.note) }
         }
+        .contextMenu {
+            Button("Show in Finder") { if let u = store.url(d.path) { NSWorkspace.shared.activateFileViewerSelecting([u]) } }
+            Divider()
+            Button(d.isChapter ? "Delete Chapter…" : "Delete File…", role: .destructive) { confirmDelete(store, d.path) }
+        }
     }
 }
 

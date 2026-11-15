@@ -205,8 +205,10 @@ extension ProjectStore {
                 map.nodes[i].title = w.title; map.nodes[i].summary = w.summary; map.nodes[i].status = w.status
             } else { map.nodes.append(w) }
         }
-        map.cards.removeAll { $0.origin == "planning" }
-        for (i, e) in s.entries("chapters").enumerated() {
+        // Chapter cards mirror the plan only while planning; afterwards writing uses them up (cardsDone), and
+        // rebuilding them would hand "write the next chapter" chapter 1 again.
+        if !s.done { map.cards.removeAll { $0.origin == "planning" } }
+        for (i, e) in s.entries("chapters").enumerated() where !s.done {
             let syn = [e.fields["purpose"], e.fields["beats"]].compactMap { $0 }.joined(separator: " — ")
             map.cards.append(PlanCard(id: "card-" + Self.planningID("c\(i + 1)", e.name).dropFirst(3), title: e.name, synopsis: syn, order: Double(i + 1), origin: "planning"))
         }
