@@ -68,6 +68,7 @@ struct MarginApp: App {
                 Button("Write Mode") { store.setMode(.reader) }.keyboardShortcut("1", modifiers: [.command, .option])
                 Button("Markdown Mode") { store.setMode(.source) }.keyboardShortcut("2", modifiers: [.command, .option])
                 Button("E-book Preview") { store.togglePreview() }.keyboardShortcut("3", modifiers: [.command, .option])
+                Button(store.readingFullscreen ? "Leave Full-Screen Reading" : "Read Full Screen") { store.toggleReadingFullscreen() }.keyboardShortcut("r", modifiers: [.command, .control])
                 Button("Scan Rules in Chapter") { store.scanRules(allChapters: false); store.activity = .rules }.keyboardShortcut("r", modifiers: [.command, .shift])
                 Button("Send Open Items to Claude Inbox") { store.exportInbox() }.keyboardShortcut("i", modifiers: [.command, .shift])
                 Button("Read Aloud / Stop") { cmd(.readAloud) }.keyboardShortcut("r", modifiers: [.command, .option])

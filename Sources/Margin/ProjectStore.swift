@@ -101,6 +101,8 @@ final class ProjectStore: ObservableObject {
     @Published var activity: Activity = .explorer
     @Published var revision = 0          // bumps when anything shown in the editor changes
     @Published var selectionWords = 0
+    @Published var readingFullscreen = false   // the e-book view over the whole window (⌃⌘F)
+    var enteredWindowFullscreen = false
     @Published var focusMode = false     // distraction-free: hides everything but the page
 
     // Data

@@ -215,7 +215,7 @@ final class WriterTests: XCTestCase {
         XCTAssertEqual(store.mode(p), .reader)
         store.setMode(.source); store.setMode(.preview); store.toggleMode()
         XCTAssertEqual(store.mode(p), .source, "⌘E from the preview returns to the mode you came from")
-        let html = store.ebookHTML(p, paper: .night, fontSize: 18)
+        let html = store.ebookPage(p, paper: .night, fontSize: 18, spread: true)
         XCTAssertTrue(html.contains("<em>birds</em>") || html.contains("<i>birds</i>"))
         XCTAssertTrue(html.contains("class=\"box\""))
         XCTAssertTrue(html.contains("#151515"))

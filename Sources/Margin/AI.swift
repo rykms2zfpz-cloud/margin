@@ -46,12 +46,17 @@ enum OnDeviceAI {
         #if canImport(FoundationModels)
         if #available(macOS 26.0, *) {
             switch SystemLanguageModel.default.availability {
-            case .available: return nil
+            case .available: UserDefaults.standard.removeObject(forKey: "aiNotReadySince"); return nil
             case .unavailable(let r):
                 switch r {
                 case .deviceNotEligible: return "This Mac can't run Apple's on-device model (it needs Apple silicon)."
                 case .appleIntelligenceNotEnabled: return "Turn on Apple Intelligence in System Settings to get on-device suggestions."
-                case .modelNotReady: return "Apple's on-device model is still downloading — try again in a while."
+                case .modelNotReady:
+                    let d = UserDefaults.standard
+                    let since = d.object(forKey: "aiNotReadySince") as? Date ?? { d.set(Date(), forKey: "aiNotReadySince"); return Date() }()
+                    let days = Int(Date().timeIntervalSince(since) / 86_400)
+                    if days < 1 { return "macOS is still downloading Apple's on-device model. That usually takes a few hours on Wi-Fi with the Mac plugged in." }
+                    return "macOS has reported Apple's on-device model as “not ready” for \(days) day\(days == 1 ? "" : "s"), so the download is probably stuck. In System Settings › Apple Intelligence & Siri, check that Apple Intelligence is on and that Siri's language matches your Mac's language (Settings › General › Language & Region); keep the Mac on Wi-Fi and power for a while. Switching Apple Intelligence off and on again restarts the download."
                 @unknown default: return "Apple's on-device model isn't available right now."
                 }
             }
@@ -167,12 +172,23 @@ extension ProjectStore {
 
 struct AISection: View {
     @EnvironmentObject var store: ProjectStore
+    @State private var recheck = 0
     var body: some View {
         SectionHeader(title: "Suggestions (on-device AI)")
         VStack(alignment: .leading, spacing: 6) {
             if let why = OnDeviceAI.unavailableReason {
                 Text(why + " The style checks below work without it, and Claude is always available through the inbox.")
                     .font(Theme.uiSmall).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+                    .id(recheck)
+                HStack {
+                    SmallButton(title: "Open Apple Intelligence settings", icon: "gearshape") {
+                        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Siri-Settings.extension")!)
+                    }
+                    SmallButton(title: "Check again", icon: "arrow.clockwise") {
+                        recheck += 1
+                        store.toast = OnDeviceAI.unavailableReason == nil ? "Apple's on-device model is ready." : "Still not ready — macOS hasn't finished the download."
+                    }
+                }
             } else {
                 Text("Apple's model on this Mac suggests line edits for the selection (or the paragraphs at the cursor), using these checks and what you've taught Margin. Nothing leaves your Mac.")
                     .font(Theme.uiSmall).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)

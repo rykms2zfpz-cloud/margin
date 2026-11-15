@@ -37,6 +37,12 @@ struct ContentView: View {
         }
 
         .overlay(alignment: .bottom) { ToastView().padding(.bottom, 40) }
+        .overlay {
+            if store.readingFullscreen, let p = store.activePath, !store.isVirtual(p) {
+                EbookPreview(path: p, fullscreen: true).transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.25), value: store.readingFullscreen)
     }
 }
 
