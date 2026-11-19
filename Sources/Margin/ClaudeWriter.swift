@@ -196,6 +196,7 @@ extension ProjectStore {
             toast = "Claude's roadmap additions (.margin/\(ClaudeWriter.addFile)) aren't valid JSON — left in place for you to check."
             return
         }
+        importIssueVerdicts(raw)
         // Each entry is read on its own: one malformed node doesn't lose the rest.
         func decode<T: Decodable>(_ o: Any) -> T? { (try? JSONSerialization.data(withJSONObject: o)).flatMap { try? dec.decode(T.self, from: $0) } }
         struct Comment: Decodable { var id: String; var comment: String? }
@@ -245,6 +246,9 @@ extension ProjectStore {
         saveRoadmap()
         try? "{}".write(to: u, atomically: true, encoding: .utf8)
         if newNodes + newLinks > 0 && claudeBatch == nil { roadReviewOpen = true }   // settle them right away, like the planning cards
+        if newNodes + newLinks + comments == 0, let v = raw["issues"] as? [Any], !v.isEmpty {
+            toast = "Claude judged \(v.count) continuity issue\(v.count == 1 ? "" : "s") — its verdicts are under each issue in Story Roadmap."
+        }
         if newNodes + newLinks + comments > 0 {
             toast = "Claude proposed \(newNodes) node\(newNodes == 1 ? "" : "s") and \(newLinks) wire\(newLinks == 1 ? "" : "s")\(comments > 0 ? " and commented on \(comments)" : "") — settle them in Story Roadmap › Review."
         }

@@ -92,6 +92,11 @@ struct NovelSetupView: View {
                     Text("Sonnet — quick").tag("sonnet")
                     Text("Opus — deeper").tag("opus")
                 }.font(.system(size: 11)).onChange(of: model) { _, m in SetupAI.model = m }
+                if s.adopted {
+                    Button { store.pausePlanning(true) } label: { Label("Work on the chapters first", systemImage: "doc.text") }
+                        .buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(Theme.rule)
+                        .help("Planning waits in the Explorer; nothing decided so far is lost.")
+                }
                 Button { confirmLater = true } label: { Label("Continue later", systemImage: "pause.circle") }
                     .buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(Theme.rule)
                     .confirmationDialog("Close “\(s.title)” and continue planning next time you open it?", isPresented: $confirmLater) {
@@ -112,7 +117,7 @@ struct NovelSetupView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 if !s.started {
-                    startCard(s)
+                    if s.adopted { AdoptStartCard() } else { startCard(s) }
                 } else {
                     if s.isComplete { finishBanner(s, issues) }
                     if !issues.isEmpty { issueList(issues) }
@@ -312,10 +317,15 @@ struct NovelSetupView: View {
                 Label("The plan is complete and holds together", systemImage: "checkmark.seal.fill").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.good)
                 Text("Everything is decided, Margin's checks are clear, and Claude's coherence review found nothing left. Finishing accepts the planned cast, places, rules and setups into the roadmap and writes the compact writing brief Claude works from.")
                     .font(.system(size: 12)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
-                Toggle("Then let Claude write chapter 1 from the first card", isOn: $writeFirst).font(.system(size: 12))
+                Toggle(s.adopted ? "Then let Claude write chapter \(store.chapters.count + 1) from the first card" : "Then let Claude write chapter 1 from the first card", isOn: $writeFirst).font(.system(size: 12))
+                if s.adopted {
+                    Text("Your own Story Bible, Style Guide and Series Planning move to Reference Material › Before Margin; Margin writes the planned ones in their place.")
+                        .font(.system(size: 11)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+                }
                 HStack { Spacer(); bigButton("Finish planning", icon: "flag.checkered", enabled: true) {
+                    let adopted = s.adopted
                     store.finishSetup()
-                    if writeFirst { store.writeFirstChapter() }
+                    if writeFirst { if adopted { store.activity = .claude; store.writeChapters(count: 1, brief: "") } else { store.writeFirstChapter() } }
                 } }
             } else if !issues.isEmpty {
                 Label("Everything is decided — \(issues.count) issue\(issues.count == 1 ? "" : "s") left", systemImage: "checklist").font(.system(size: 14, weight: .semibold)).foregroundStyle(.orange)

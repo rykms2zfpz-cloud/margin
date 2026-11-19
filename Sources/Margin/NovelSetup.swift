@@ -269,10 +269,13 @@ struct NovelSetup: Codable {
     var accepted: [String] = []        // warnings the author chose to keep as they are
     var reviewed = false               // Claude's final coherence review came back clean (reset by any later change)
     var deep = false                   // complete series plan instead of the essentials
+    var adopted = false                // a novel that already existed: Margin read it and the plan confirms and fills in what's there
+    var paused = false                 // the author chose to work on the chapters first; planning waits in the Explorer
+    var chapterOffset = 0              // chapters already written when the plan began — planned chapter cards come after them
 
     init(title: String) { self.title = title }
 
-    enum CodingKeys: String, CodingKey { case title, spark, done, started, sessionID, topic, values, lists, card, react, history, edited, changed, flags, accepted, reviewed, deep }
+    enum CodingKeys: String, CodingKey { case title, spark, done, started, sessionID, topic, values, lists, card, react, history, edited, changed, flags, accepted, reviewed, deep, adopted, paused, chapterOffset }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         title = try c.decodeIfPresent(String.self, forKey: .title) ?? "Untitled"
@@ -292,6 +295,9 @@ struct NovelSetup: Codable {
         accepted = try c.decodeIfPresent([String].self, forKey: .accepted) ?? []
         reviewed = try c.decodeIfPresent(Bool.self, forKey: .reviewed) ?? false
         deep = try c.decodeIfPresent(Bool.self, forKey: .deep) ?? false
+        adopted = try c.decodeIfPresent(Bool.self, forKey: .adopted) ?? false
+        paused = try c.decodeIfPresent(Bool.self, forKey: .paused) ?? false
+        chapterOffset = try c.decodeIfPresent(Int.self, forKey: .chapterOffset) ?? 0
     }
 
     var issues: [SetupIssue] { PlanCheck.run(self, accepted: Set(accepted)) }
@@ -492,7 +498,7 @@ enum SetupRender {
             t = inject(t, section: 4, table: true, s.entries("banned").map { e in "| \(cell(e.name)) | \(cell(e.fields["rule"])) | \(cell(e.fields["why"])) | suggest |" })
         case .plan:
             t = inject(t, section: 2, placeholder: "### Arc <N>", s.entries("arcs").enumerated().flatMap { block("Arc \($0.offset + 1) — \($0.element.name)", $0.element, L("arcs")) })
-            t = inject(t, section: 3, placeholder: "### Ch. <N>", s.entries("chapters").enumerated().flatMap { block("Ch. \($0.offset + 1) — \($0.element.name)", $0.element, L("chapters")) })
+            t = inject(t, section: 3, placeholder: "### Ch. <N>", s.entries("chapters").enumerated().flatMap { block("Ch. \($0.offset + 1 + s.chapterOffset) — \($0.element.name)", $0.element, L("chapters")) })
             if s.deep { t += blueprint(s) }
         }
         return t

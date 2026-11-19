@@ -26,9 +26,9 @@ enum SetupAI {
     },"required":["react","next"]}
     """#
 
-    static func system(deep: Bool) -> String {
+    static func system(deep: Bool, adopted: Bool = false) -> String {
         """
-        You are the author's brainstorming partner inside Margin, planning a new novel before any chapter is written. Talk like a sharp, warm co-writer \
+        You are the author's brainstorming partner inside Margin, \(adopted ? adoptedMode : "planning a new novel before any chapter is written.") Talk like a sharp, warm co-writer \
         sitting next to them: react to what they said, notice consequences and connections, push back honestly when an idea is weak or contradicts \
         something, get excited when it's earned. Then pose the next decision. The app turns your JSON into cards and fills the documents itself, so be brief.
 
@@ -72,6 +72,13 @@ enum SetupAI {
         \(SetupCatalog.compact(deep: deep))
         """
     }
+
+    static let adoptedMode = """
+    planning a novel that is already partly written. The written chapters are canon unless the author says otherwise, and the \
+    author's own documents are the starting point: fill what they settle, ask the author to confirm what you inferred or had to guess, \
+    and fill the gaps together. Never contradict a written chapter without flagging it. App message [ADOPT] hands you the documents \
+    and chapters once; later turns build on it.
+    """
 
     static let completeMode = """
     COMPLETE SERIES PLAN: the author wants most of the novel planned before writing — a long serial that must not drift over millions of words. \
@@ -156,6 +163,8 @@ extension ProjectStore {
 
     private func writeSetupDocs() {
         guard let root, let s = setup else { return }
+        // An existing novel's own documents stay untouched until planning is finished (then they move aside first).
+        if s.adopted && !s.done { return }
         for d in SetupDoc.allCases {
             guard let t = templateText(d.rawValue) else { continue }
             let text = SetupRender.render(d, template: t, setup: s)
@@ -195,6 +204,9 @@ extension ProjectStore {
         for e in s.entries("tiers") { node(.lore, "ti", e, "Power tier. " + (e.fields["abilities"] ?? "")) }
         for e in s.entries("threads") { node(.thread, "th", e, [e.fields["seed"], e.fields["payoff"].map { "Payoff: " + $0 }].compactMap { $0 }.joined(separator: " "), status: "open") }
 
+        // An existing novel's roadmap may already know them (mapped from the chapters): don't add a second node.
+        let known = Set(roadmap.nodes.filter { $0.origin != "planning" }.map { "\($0.kind.rawValue)|\($0.title.lowercased())" })
+        wanted.removeAll { known.contains("\($0.kind.rawValue)|\($0.title.lowercased())") }
         var map = roadmap
         let wantedIDs = Set(wanted.map(\.id))
         // Planning proposals that no longer exist in the plan go; accepted nodes are the author's and stay.
@@ -279,7 +291,7 @@ extension ProjectStore {
         p.executableURL = exe
         p.currentDirectoryURL = dir
         p.arguments = ["-p", message, "--output-format", "json", "--tools", "", "--strict-mcp-config", "--setting-sources", "",
-                       "--model", SetupAI.model, "--system-prompt", SetupAI.system(deep: setup?.deep ?? false), "--json-schema", SetupAI.schema]
+                       "--model", SetupAI.model, "--system-prompt", SetupAI.system(deep: setup?.deep ?? false, adopted: setup?.adopted ?? false), "--json-schema", SetupAI.schema]
             + (fresh ? ["--session-id", session] : ["--resume", session])
         var env = ProcessInfo.processInfo.environment
         env["PATH"] = (env["PATH"] ?? "/usr/bin:/bin") + ":/opt/homebrew/bin:/usr/local/bin"
@@ -406,7 +418,9 @@ extension ProjectStore {
         guard var s = setup, s.canFinish else { return }
         s.done = true
         s.card = nil
+        s.paused = false
         setup = s
+        if s.adopted { archiveOriginalDocs() }
         saveSetup()
         func range(_ k: String) -> (Double, Double)? {
             let nums = s.value(k).components(separatedBy: CharacterSet(charactersIn: "0123456789.").inverted).compactMap(Double.init)
@@ -422,7 +436,9 @@ extension ProjectStore {
         scanFiles()
         if bookSettings.title.isEmpty || bookSettings.title == projectName { bookSettings.title = s.title; saveBook() }
         renameFolder(to: s.title)
-        toast = "“\(s.title)” is planned. The brief, bible, style guide and roadmap are ready — Claude › Write next chapter starts chapter 1."
+        toast = s.adopted
+            ? "“\(s.title)” is planned. Your earlier documents are in Reference Material › Before Margin; the brief, bible, style guide and roadmap are ready."
+            : "“\(s.title)” is planned. The brief, bible, style guide and roadmap are ready — Claude › Write next chapter starts chapter 1."
     }
 
     /// After planning: Claude writes chapter 1 from the brief and the first chapter card.

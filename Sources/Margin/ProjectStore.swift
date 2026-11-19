@@ -137,6 +137,8 @@ final class ProjectStore: ObservableObject {
     // Continuity review: a recommended fix per blocking issue (offline rules first, then one small Claude call)
     @Published var issueRecs: [String: IssueRec] = [:]
     @Published var recsPending: Set<String> = []
+    @Published var claudeIssueNotes: [String: ClaudeIssueNote] = [:]
+    let narrator = Narrator()
     @Published var recError: String?
     @Published var pendingWrite: PendingWrite?
     @Published var reviewFocus: String?
@@ -222,6 +224,7 @@ final class ProjectStore: ObservableObject {
     var jsonMTimes: [String: Date] = [:]
 
     init() {
+        narrator.onChapterEnd = { [weak self] p in self?.readNextChapter(after: p) }
         startSyncServices()
         if let p = UserDefaults.standard.string(forKey: "lastProject"), fm.fileExists(atPath: p) {
             open(URL(fileURLWithPath: p))
@@ -288,10 +291,12 @@ final class ProjectStore: ObservableObject {
         scanFiles()
         baselineAll()
         loadRoadmap()
+        loadIssueNotes()
         loadSchedule()
         loadStyle()
         loadBook()
         loadSetup()
+        offerAdoptionIfNeeded()   // a novel Margin never planned: the planning session reads it first
         loadDesk()
         canonCache = nil; canonHitCache = [:]
         importClaudeFlags()
@@ -517,6 +522,7 @@ final class ProjectStore: ObservableObject {
             learning = load(LearningData.self, "learning.json") ?? learning
             for f in ["annotations.json", "rules.json", "learning.json"] { jsonMTimes[f] = mtime(f) }
         }
+        adoptOutsideRenames()   // renamed in Finder: move notes, history and roadmap along instead of showing a blank chapter
         for p in openTabs where drafts[p] == nil { checkExternal(p) }
         adoptICloudConflicts()
         reloadRoadmapIfChanged()

@@ -9,7 +9,7 @@ struct ContentView: View {
     var body: some View {
         Group {
             if store.root == nil { StartView() }
-            else if store.setup.map({ !$0.done }) ?? false { NovelSetupView().overlay(alignment: .bottom) { ToastView().padding(.bottom, 30) } }
+            else if store.setup.map({ !$0.done && !$0.paused }) ?? false { NovelSetupView().overlay(alignment: .bottom) { ToastView().padding(.bottom, 30) } }
             else { workbench }
         }
         .background(Theme.editorBG)
@@ -355,6 +355,11 @@ struct ExplorerPanel: View {
     @EnvironmentObject var store: ProjectStore
     var body: some View {
         SectionHeader(title: store.projectName)
+        if let s = store.setup, !s.done, s.paused {
+            SmallButton(title: s.started ? "Continue planning" : "Plan this novel with Claude", icon: "sparkles", prominent: true) { store.pausePlanning(false) }
+                .padding(.horizontal, 12).padding(.bottom, 4)
+                .help("Margin reads the novel, fills the plan from it and asks you only what's missing.")
+        }
         SectionHeader(title: "Chapters (\(store.chapters.count))")
         ForEach(store.chapters) { d in fileRow(d, icon: "doc.text") }
         SectionHeader(title: "Reference & planning")
@@ -375,6 +380,7 @@ struct ExplorerPanel: View {
             if n > 0 { Text("\(n)").font(Theme.uiSmall).foregroundStyle(Theme.note) }
         }
         .contextMenu {
+            Button("Rename…") { promptRename(store, d.path) }
             Button("Show in Finder") { if let u = store.url(d.path) { NSWorkspace.shared.activateFileViewerSelecting([u]) } }
             Divider()
             Button(d.isChapter ? "Delete Chapter…" : "Delete File…", role: .destructive) { confirmDelete(store, d.path) }
@@ -728,6 +734,7 @@ struct EditorArea: View {
                     TextPane(store: store, path: p, mode: store.mode(p))
                         .id(p + store.mode(p).rawValue)
                 }
+                NarratorBar(narrator: store.narrator)
             } else {
                 Text("Open a chapter from the Explorer").foregroundStyle(Theme.dim).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -773,6 +780,7 @@ struct Breadcrumb: View {
             Text(store.projectName); Image(systemName: "chevron.right").font(.system(size: 8))
             Text(path.replacingOccurrences(of: "/", with: "  ›  "))
             Spacer()
+            ListenButton(narrator: store.narrator).padding(.trailing, 8)
             Picker("", selection: Binding(get: { store.mode(path) }, set: { store.setMode($0, for: path) })) {
                 Text("Write").tag(ViewMode.reader); Text("Markdown").tag(ViewMode.source); Text("E-book").tag(ViewMode.preview)
             }.pickerStyle(.segmented).labelsHidden().frame(width: 220).controlSize(.small)

@@ -65,7 +65,7 @@ extension ProjectStore {
     /// The fixes the review offers: the one-click fixes, plus snoozing a setup or a character that's still planned and
     /// re-pinning a node to the passage it moved to. (Sending to the inbox is replaced by asking Claude in the review.)
     func reviewFixes(for issue: RoadIssue) -> [RoadFix] {
-        var out = fixes(for: issue).filter { $0.id != "claude" }
+        var out = fixes(for: issue).filter { $0.id != "claude" && $0.id != "claudeNow" }
         let snoozeUntil = chapters.count + 10
         if issue.id.hasPrefix("thread-") || issue.id.hasPrefix("absent-") {
             let what = issue.id.hasPrefix("thread-") ? "The setup is still planned" : "They come back later"

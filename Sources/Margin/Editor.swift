@@ -36,7 +36,7 @@ extension Notification.Name {
 enum EditorCommand: String {
     case bold, italic, body, heading1, heading2, heading3, quote, bullet, sceneBreak, clearFormatting, emDash, ellipsis
     case find, findReplace, findNext, findPrevious, useSelectionForFind
-    case readAloud, stopReading, print
+    case readAloud, readFromStart, stopReading, print
 }
 
 struct EditorSettingsView: View {

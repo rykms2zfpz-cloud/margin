@@ -51,7 +51,8 @@ extension ProjectStore {
         guard !name.isEmpty, name != old.lastPathComponent else { NovelIdentity.pendingRename = nil; return }
         // The planning conversation is resumed by folder path, so a novel still being planned keeps its folder
         // until planning is finished (finishSetup renames it from the planning title).
-        if let s = setup, !s.done {
+        // (An existing novel whose planning hasn't started has no conversation yet, so it can move freely.)
+        if let s = setup, !s.done, !(s.adopted && s.sessionID == nil) {
             toast = "The folder becomes “\(name)” when planning is finished."
             return
         }

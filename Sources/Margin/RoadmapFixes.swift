@@ -56,6 +56,8 @@ extension ProjectStore {
             out.append(RoadFix(id: "reopen", title: "It isn't paid off yet",
                 detail: "Mark the setup open again.", icon: "arrow.uturn.backward") { [weak self] in self?.setThreadStatus(t, "open") })
         }
+        out.append(RoadFix(id: "claudeNow", title: "Send to Claude now",
+            detail: "Claude proposes the fix (or says why it's fine); you settle it.", icon: "sparkles") { [weak self] in self?.sendIssuesToClaude([issue]) })
         if issue.forClaude {
             out.append(RoadFix(id: "claude", title: "Ask Claude",
                 detail: "Put it in the Claude inbox with the other notes.", icon: "tray.and.arrow.up") { [weak self] in self?.exportInbox() })
@@ -176,5 +178,10 @@ struct IssueRow: View {
         .popover(isPresented: $open, arrowEdge: .trailing) {
             IssueFixPopover(issue: issue) { open = false }.environmentObject(store)
         }
+        .contextMenu {
+            Button("Send to Claude") { store.sendIssuesToClaude([issue]) }
+            Button("Ignore") { store.ignoreIssue(issue.id) }
+        }
+        ClaudeVerdictLine(issue: issue)
     }
 }

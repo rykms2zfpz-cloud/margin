@@ -713,9 +713,18 @@ struct RoadmapPanel: View {
         HStack {
             SectionHeader(title: "Continuity (\(store.blockingIssues.count))")
             Spacer()
+            if !store.roadIssues.isEmpty {
+                Button("Send to Claude") { store.sendIssuesToClaude() }.buttonStyle(.plain).font(Theme.uiSmall).foregroundStyle(Theme.rule)
+                    .disabled(store.claudeRunning)
+                    .help("Claude looks at every problem below: proposes the missing wires (you settle them in Review) and says which ones are fine as they are.")
+            }
             if !store.blockingIssues.isEmpty {
                 Button("Review all") { store.openReview() }.buttonStyle(.plain).font(Theme.uiSmall).foregroundStyle(Theme.rule).padding(.trailing, 12)
             }
+        }
+        if !store.claudeSaysFine.isEmpty {
+            Button("Ignore the \(store.claudeSaysFine.count) Claude judged fine") { store.ignoreWhatClaudeSaysIsFine() }
+                .buttonStyle(.plain).font(Theme.uiSmall).foregroundStyle(Theme.rule).padding(.horizontal, 12)
         }
         if store.roadIssues.isEmpty {
             Text(map.nodes.isEmpty ? "Nothing to check yet." : "No contradictions found.").font(Theme.uiSmall).foregroundStyle(Theme.dim).padding(.horizontal, 12)

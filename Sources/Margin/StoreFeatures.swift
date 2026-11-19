@@ -26,7 +26,7 @@ extension ProjectStore {
         scanFiles()
         modes[rel] = .reader
         openTab(rel)
-        toast = "Chapter \(n) created. Rename the file in Finder when it has a title."
+        toast = "Chapter \(n) created. Right-click it in the Explorer › Rename… when it has a title."
     }
 }
 

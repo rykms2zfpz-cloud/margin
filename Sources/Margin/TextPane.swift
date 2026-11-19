@@ -60,7 +60,7 @@ struct TextPane: NSViewRepresentable {
     }
 
     @MainActor
-    final class Coordinator: NSObject, NSTextViewDelegate, AVSpeechSynthesizerDelegate {
+    final class Coordinator: NSObject, NSTextViewDelegate {
         var parent: TextPane
         weak var textView: NSTextView?
         /// The render the text view was loaded from: used to write untouched paragraphs back byte for byte.
@@ -74,14 +74,11 @@ struct TextPane: NSViewRepresentable {
         var suppress = false
         var prefsVersion = 0
         var pendingSerialize: DispatchWorkItem?
-        let speech = AVSpeechSynthesizer()
-        var speechBase = 0
         var observers: [NSObjectProtocol] = []
 
         init(_ p: TextPane) {
             parent = p
             super.init()
-            speech.delegate = self
             observers.append(NotificationCenter.default.addObserver(forName: .marginPrefsChanged, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.prefsChanged() }
             })
@@ -412,6 +409,7 @@ struct TextPane: NSViewRepresentable {
                 tv.performTextFinderAction(item)
                 return
             case .readAloud: readAloud(); return
+            case .readFromStart: readAloud(fromStart: true); return
             case .stopReading: stopReading(); return
             case .print:
                 flushPending()
@@ -611,41 +609,25 @@ struct TextPane: NSViewRepresentable {
 
         // MARK: Read aloud
 
-        func readAloud() {
+        func readAloud(fromStart: Bool = false) {
             guard let tv = textView else { return }
-            if speech.isSpeaking { stopReading(); return }
+            let narrator = store.narrator
+            if narrator.isActive && !fromStart { narrator.stop(); return }
             let ns = tv.string as NSString
-            var r = tv.selectedRange()
+            var r = fromStart ? NSRange(location: 0, length: 0) : tv.selectedRange()
             if r.length == 0 { r = NSRange(location: r.location, length: ns.length - r.location) }
             if r.length == 0 { r = NSRange(location: 0, length: ns.length) }
-            speechBase = r.location
-            let u = AVSpeechUtterance(string: ns.substring(with: r).replacingOccurrences(of: MarkdownRenderer.sceneGlyph, with: "."))
-            u.rate = AVSpeechUtteranceDefaultSpeechRate * 0.95
-            if let v = AVSpeechSynthesisVoice(language: Locale.current.language.languageCode?.identifier == "en" ? Locale.current.identifier.replacingOccurrences(of: "_", with: "-") : "en-US") { u.voice = v }
-            speech.speak(u)
-            store.toast = "Reading aloud — Proofread › Read Aloud again (⌥⌘R) stops."
-        }
-
-        func stopReading() {
-            if speech.isSpeaking { speech.stopSpeaking(at: .immediate) }
-            if let lm = textView?.layoutManager { lm.removeTemporaryAttribute(.backgroundColor, forCharacterRange: NSRange(location: 0, length: (textView!.string as NSString).length)) }
-        }
-
-        nonisolated func speechSynthesizer(_ s: AVSpeechSynthesizer, willSpeakRangeOfSpeechString r: NSRange, utterance: AVSpeechUtterance) {
-            Task { @MainActor in
-                guard let tv = self.textView, let lm = tv.layoutManager else { return }
+            narrator.start(ns.substring(with: r), base: r.location, path: parent.path) { [weak self] word in
+                guard let tv = self?.textView, let lm = tv.layoutManager else { return }
                 let full = NSRange(location: 0, length: (tv.string as NSString).length)
                 lm.removeTemporaryAttribute(.backgroundColor, forCharacterRange: full)
-                let shown = NSRange(location: self.speechBase + r.location, length: r.length)
-                guard NSMaxRange(shown) <= full.length else { return }
-                lm.addTemporaryAttribute(.backgroundColor, value: Theme.nsSelection, forCharacterRange: shown)
-                tv.scrollRangeToVisible(shown)
+                guard let word, NSMaxRange(word) <= full.length else { return }
+                lm.addTemporaryAttribute(.backgroundColor, value: Theme.nsSelection, forCharacterRange: word)
+                tv.scrollRangeToVisible(word)
             }
         }
 
-        nonisolated func speechSynthesizer(_ s: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
-            Task { @MainActor in self.stopReading() }
-        }
+        func stopReading() { store.narrator.stop() }
     }
 }
 
@@ -698,7 +680,7 @@ final class MarginTextView: NSTextView {
         f.submenu = format
         m.addItem(f)
         m.addItem(item("Toggle Write / Markdown", "e", [.command]) { store.toggleMode() })
-        m.addItem(item("Read Aloud / Stop", "r", [.command, .option]) { cmd(.readAloud) })
+        m.addItem(item("Read Aloud / Stop", "r", [.command, .option]) { [weak store] in store?.toggleReadAloud() })
 
         // Then the system's own items (cut, copy, paste, spelling suggestions…), minus the ones that clash with ours.
         let skip: Set<String> = ["Font", "Format", "Speech", "Layout Orientation", "Substitutions", "Transformations"]
