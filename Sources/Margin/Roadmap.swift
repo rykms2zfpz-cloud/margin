@@ -464,7 +464,13 @@ enum RoadmapChecker {
                     nodes: [n.id], forClaude: true))
             }
         }
-        let skip = Set(map.ignored)
+        // "id" hides an issue for good; "id@N" (snoozed) hides it until the novel has more than N chapters.
+        var skip = Set<String>()
+        for e in map.ignored {
+            let parts = e.split(separator: "@", maxSplits: 1).map(String.init)
+            if parts.count == 2, let until = Int(parts[1]) { if chapters.count <= until { skip.insert(parts[0]) } }
+            else { skip.insert(e) }
+        }
         return out.filter { !skip.contains($0.id) }.sorted { $0.severity > $1.severity }
     }
 

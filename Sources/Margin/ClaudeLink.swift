@@ -210,7 +210,6 @@ struct ClaudePanel: View {
     @State private var prompt = ""
     @State private var brief = ""
     @AppStorage("claudeBatch") private var batch = 1
-    @State private var gateOpen = false
     @AppStorage("claudeModel") private var model = "opus"
 
     var body: some View {
@@ -251,21 +250,18 @@ struct ClaudePanel: View {
             TextField("Brief: what should happen (optional)", text: $brief, axis: .vertical).textFieldStyle(.roundedBorder).lineLimit(2...5)
             HStack {
                 SmallButton(title: batch == 1 ? "Write next chapter" : "Write next \(batch) chapters", icon: "pencil.line", prominent: batch > 1) {
-                    if store.blockingIssues.isEmpty { store.writeChapters(count: batch, brief: brief) } else { gateOpen = true }
+                    if store.blockingIssues.isEmpty { store.writeChapters(count: batch, brief: brief) }
+                    else { store.openReview(write: PendingWrite(count: batch, brief: brief)) }
                 }.disabled(store.claudeRunning || exe == nil)
-                .popover(isPresented: $gateOpen, arrowEdge: .trailing) {
-                    WriteGateView(chapters: batch, cancel: { gateOpen = false }) {
-                        gateOpen = false
-                        store.writeChapters(count: batch, brief: brief)
-                    }.environmentObject(store)
-                }
                 Stepper(value: $batch, in: 1...20) { Text("×\(batch)").font(Theme.uiSmall).foregroundStyle(Theme.dim) }
                     .controlSize(.small).fixedSize()
                     .help("How many chapters to write in a row. Each one is a separate run with a fresh packet; Stop ends the batch.")
             }
             if !store.blockingIssues.isEmpty && store.claudeBatch == nil {
-                Label("\(store.blockingIssues.count) roadmap problem\(store.blockingIssues.count == 1 ? "" : "s") to fix first", systemImage: "exclamationmark.triangle.fill")
-                    .font(Theme.uiSmall).foregroundStyle(Theme.strike)
+                Button { store.openReview() } label: {
+                    Label("\(store.blockingIssues.count) roadmap problem\(store.blockingIssues.count == 1 ? "" : "s") to settle first — review", systemImage: "exclamationmark.triangle.fill")
+                }.buttonStyle(.plain).font(Theme.uiSmall).foregroundStyle(Theme.strike)
+                .help("Opens the continuity review: every problem comes with a recommended fix.")
             }
             if let b = store.claudeBatch {
                 HStack(spacing: 6) {

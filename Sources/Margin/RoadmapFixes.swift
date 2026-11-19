@@ -138,38 +138,6 @@ struct IssueFixContent: View {
     }
 }
 
-/// Shown when "Write" is pressed while problems are open: one problem at a time, each with its fixes. When the last
-/// one is settled the popover closes itself and writing starts.
-struct WriteGateView: View {
-    @EnvironmentObject var store: ProjectStore
-    let chapters: Int
-    let cancel: () -> Void
-    let proceed: () -> Void
-
-    var body: some View {
-        let open = store.blockingIssues
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Image(systemName: "hand.raised.fill").foregroundStyle(Theme.strike)
-                Text("Fix \(open.count) problem\(open.count == 1 ? "" : "s") before writing").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text)
-                Spacer()
-                Button("Cancel", action: cancel).buttonStyle(.plain).font(Theme.uiSmall).foregroundStyle(Theme.dim)
-            }
-            Text("Claude writes \(chapters == 1 ? "the next chapter" : "the next \(chapters) chapters") on top of the roadmap, so contradictions in it would spread. Writing starts as soon as the last one is settled.")
-                .font(Theme.uiSmall).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
-            if let first = open.first {
-                IssueFixContent(issue: first, close: cancel, closeAfterFix: false)
-                    .id(first.id)
-                    .padding(10)
-                    .background(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.border))
-            }
-        }
-        .padding(14)
-        .frame(width: 380)
-        .onChange(of: open.map(\.id)) { _, now in if now.isEmpty { proceed() } }
-    }
-}
-
 private struct FixRow: View {
     let fix: RoadFix
     let action: () -> Void
@@ -200,11 +168,11 @@ struct IssueRow: View {
     @State private var open = false
 
     var body: some View {
-        Row(action: { open = true }) {
+        Row(action: { if issue.severity >= .warning { store.openReview(focus: issue.id) } else { open = true } }) {
             Image(systemName: issue.severity.icon).foregroundStyle(issue.severity.color).font(.system(size: 11))
             Text(issue.text).font(Theme.uiSmall).foregroundStyle(Theme.text).fixedSize(horizontal: false, vertical: true)
         }
-        .help("Click for ways to fix this.")
+        .help(issue.severity >= .warning ? "Click to review it with Margin's recommended fix." : "Click for ways to fix this.")
         .popover(isPresented: $open, arrowEdge: .trailing) {
             IssueFixPopover(issue: issue) { open = false }.environmentObject(store)
         }

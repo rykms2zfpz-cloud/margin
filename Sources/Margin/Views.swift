@@ -21,6 +21,7 @@ struct ContentView: View {
         .sheet(isPresented: $store.showTutorial) { TutorialView().environmentObject(store) }
         .sheet(isPresented: $store.roadReviewOpen) { RoadmapReviewSheet().environmentObject(store) }
         .onReceive(NotificationCenter.default.publisher(for: .marginOpenNotes)) { _ in openWindow(id: "notes") }
+        .onReceive(NotificationCenter.default.publisher(for: .marginOpenReview)) { _ in openWindow(id: "continuity") }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             store.refreshOnActivate()
         }

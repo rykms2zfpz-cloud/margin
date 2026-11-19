@@ -104,6 +104,8 @@ struct MarginApp: App {
             .defaultSize(width: 1100, height: 700)
         Window("Notes", id: "notes") { NotesDeskWindow().environmentObject(store) }
             .defaultSize(width: 440, height: 640)
+        Window("Continuity Review", id: "continuity") { ContinuityReviewWindow().environmentObject(store) }
+            .defaultSize(width: 860, height: 560)
         Settings { EditorSettingsView() }
     }
 }

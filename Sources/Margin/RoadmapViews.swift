@@ -710,7 +710,13 @@ struct RoadmapPanel: View {
             }.padding(.horizontal, 12).padding(.vertical, 6)
         }
 
-        SectionHeader(title: "Continuity (\(store.roadIssues.filter { $0.severity >= .warning }.count))")
+        HStack {
+            SectionHeader(title: "Continuity (\(store.blockingIssues.count))")
+            Spacer()
+            if !store.blockingIssues.isEmpty {
+                Button("Review all") { store.openReview() }.buttonStyle(.plain).font(Theme.uiSmall).foregroundStyle(Theme.rule).padding(.trailing, 12)
+            }
+        }
         if store.roadIssues.isEmpty {
             Text(map.nodes.isEmpty ? "Nothing to check yet." : "No contradictions found.").font(Theme.uiSmall).foregroundStyle(Theme.dim).padding(.horizontal, 12)
         }

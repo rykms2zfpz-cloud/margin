@@ -134,6 +134,13 @@ final class ProjectStore: ObservableObject {
     @Published var roadmap = Roadmap()
     @Published var roadSelection: String?
     @Published var roadIssues: [RoadIssue] = []
+    // Continuity review: a recommended fix per blocking issue (offline rules first, then one small Claude call)
+    @Published var issueRecs: [String: IssueRec] = [:]
+    @Published var recsPending: Set<String> = []
+    @Published var recError: String?
+    @Published var pendingWrite: PendingWrite?
+    @Published var reviewFocus: String?
+    var recProcess: Process?
     @Published var roadMentions: [String: [Int: Int]] = [:]
     @Published var roadCandidates: [RoadmapText.Candidate] = []
     @Published var roadFocus: RoadFocus?
