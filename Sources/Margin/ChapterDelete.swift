@@ -10,12 +10,20 @@ extension ProjectStore {
     func deleteChapter(_ path: String) {
         guard let u = url(path) else { return }
         if claudeProcess != nil { toast = "Claude is working in the novel — wait or press Stop before deleting a chapter."; return }
+        let lastText = drafts[path] ?? readDisk(path)
         if drafts[path] != nil { drafts[path] = nil }
         saveWork[path]?.cancel(); autosaveWork[path]?.cancel()
         clearJournal(path)
         do { try FileManager.default.trashItem(at: u, resultingItemURL: nil) } catch {
             toast = "Couldn't move it to the Trash: \(error.localizedDescription)"; return
         }
+        // History keeps the deleted text (shared with Inkwright): a "delete" step, then every step moves to a Trash
+        // label so a new chapter with the same name starts with a clean history.
+        if let lastText {
+            recordVersion(path, lastText, kind: "delete", summary: "Moved to the Trash", added: 0, removed: wordCount(lastText))
+        }
+        history?.move([path: "Trash/\(HistoryV2Format.stamp(Date()))/\(path)"])
+        reloadHistoryIfChanged()
         openTabs.removeAll { $0 == path }
         if activePath == path { activePath = openTabs.last }
         let notes = annotations.filter { $0.path == path }.count
