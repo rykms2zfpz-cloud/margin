@@ -147,9 +147,10 @@ extension ProjectStore {
     func migratePaths(_ map: [String: String]) {
         guard !map.isEmpty, let marginDir else { return }
         let fm = FileManager.default
-        // 1. Stored data: every JSON file in .margin (and the history index), plus the Markdown digests Claude reads.
-        var files = ((try? fm.contentsOfDirectory(atPath: marginDir.path)) ?? []).map { marginDir.appendingPathComponent($0) }
-        files.append(marginDir.appendingPathComponent("history/index.json"))
+        // 1. Stored data: every JSON file in .margin, plus the Markdown digests Claude reads. History v2 gets move
+        //    events (its logs are append-only; the frozen v1 index is left as it was).
+        let files = ((try? fm.contentsOfDirectory(atPath: marginDir.path)) ?? []).map { marginDir.appendingPathComponent($0) }
+        history?.move(map)
         for f in files {
             let ext = f.pathExtension.lowercased()
             guard ext == "json" || ["ROADMAP.md", "inbox.md"].contains(f.lastPathComponent),
