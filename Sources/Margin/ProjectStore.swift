@@ -109,6 +109,11 @@ final class ProjectStore: ObservableObject {
     @Published var annotations: [Annotation] = []
     @Published var rules: [Rule] = []
     @Published var versions: [Version] = []
+    var historySignature = ""              // history v2 logs as last read (other apps append to their own logs)
+    var lockTimer: Timer?
+    var lockStarted = ""
+    var lockOthers: [String] = []
+    var lockQuitObserver: NSObjectProtocol?
     @Published var learning = LearningData()
 
     // Similar
@@ -280,12 +285,16 @@ final class ProjectStore: ObservableObject {
         if url.path != chosen.standardizedFileURL.path {
             toast = "Opened the novel “\(url.lastPathComponent)” — “\(chosen.lastPathComponent)” is one of its folders."
         }
+        stopLock()   // the novel that was open before
         root = url
         UserDefaults.standard.set(url.path, forKey: "lastProject")
         recentProjects = [url.path] + recentProjects.filter { $0 != url.path }
         texts = [:]; drafts = [:]; openTabs = []; activePath = nil; ruleHits = []; similarHits = []
         try? fm.createDirectory(at: historyDir!, withIntermediateDirectories: true)
         writeReadmeIfMissing()
+        history?.writeReadme()
+        history?.importLegacy()   // history v1 → v2, once per step; the v1 files stay as they are
+        startLock()
         settings = load(ProjectSettings.self, "settings.json") ?? ProjectSettings()
         reloadData()
         scanFiles()
@@ -311,7 +320,8 @@ final class ProjectStore: ObservableObject {
     func reloadData() {
         annotations = load([Annotation].self, "annotations.json") ?? []
         rules = load(RulesFile.self, "rules.json")?.rules ?? []
-        versions = load([Version].self, "history/index.json") ?? []
+        versions = history?.versions() ?? []
+        historySignature = history?.signature ?? ""
         learning = load(LearningData.self, "learning.json") ?? LearningData()
         profiles = load([VoiceProfile].self, "voice-profiles.json") ?? []
         exportSettings = load(ExportSettings.self, "export.json") ?? ExportSettings()
@@ -490,9 +500,8 @@ final class ProjectStore: ObservableObject {
     func baselineAll() {
         for d in allDocs where !versions.contains(where: { $0.path == d.path }) {
             guard let t = readDisk(d.path) else { continue }
-            recordVersion(d.path, t, kind: "baseline", summary: "Original — first seen by Margin", added: 0, removed: 0, persist: false)
+            recordVersion(d.path, t, kind: "baseline", summary: "Original — first seen by Margin", added: 0, removed: 0)
         }
-        saveVersions()
     }
 
     /// Detects changes made outside Margin (Claude, Pages, another editor) and records them as steps.
@@ -523,6 +532,7 @@ final class ProjectStore: ObservableObject {
             for f in ["annotations.json", "rules.json", "learning.json"] { jsonMTimes[f] = mtime(f) }
         }
         adoptOutsideRenames()   // renamed in Finder: move notes, history and roadmap along instead of showing a blank chapter
+        reloadHistoryIfChanged()
         for p in openTabs where drafts[p] == nil { checkExternal(p) }
         adoptICloudConflicts()
         reloadRoadmapIfChanged()
@@ -531,30 +541,31 @@ final class ProjectStore: ObservableObject {
         revision += 1
     }
 
-    func recordVersion(_ path: String, _ text: String, kind: String, summary: String, added: Int, removed: Int, persist: Bool = true, coalesce: Bool = false) {
-        guard let historyDir else { return }
+    /// Appends a step to this Mac's history log (history v2, see HistoryV2.swift).
+    func recordVersion(_ path: String, _ text: String, kind: String, summary: String, added: Int, removed: Int, coalesce: Bool = false) {
+        guard let history else { return }
         // Autosaves within ten minutes of the last autosave update that step instead of adding a new one.
         if coalesce, let i = versions.lastIndex(where: { $0.path == path }), versions[i].kind == "edit",
            versions[i].summary == "Edited in Margin", Date().timeIntervalSince(versions[i].date) < 600 {
-            try? text.write(to: historyDir.appendingPathComponent(versions[i].file), atomically: true, encoding: .utf8)
-            versions[i].hash = sha(text)
-            versions[i].wordsAdded += added
-            versions[i].wordsRemoved += removed
-            if persist { saveVersions() }
+            let old = versions[i]
+            if let v = history.add(id: old.id, path: path, text: text, kind: old.kind, summary: old.summary,
+                                   added: old.wordsAdded + added, removed: old.wordsRemoved + removed, date: old.date) {
+                versions[i] = v
+            }
+            historySignature = history.signature
             return
         }
-        let folder = path.replacingOccurrences(of: "/", with: "__")
-        let df = DateFormatter(); df.dateFormat = "yyyyMMdd-HHmmss-SSS"
-        let rel = "\(folder)/\(df.string(from: Date()))-\(kind).md"
-        let dest = historyDir.appendingPathComponent(rel)
-        try? fm.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? text.write(to: dest, atomically: true, encoding: .utf8)
-        versions.append(Version(path: path, date: Date(), kind: kind, summary: summary, file: rel, hash: sha(text), wordsAdded: added, wordsRemoved: removed))
-        if persist { saveVersions() }
+        if let v = history.add(path: path, text: text, kind: kind, summary: summary, added: added, removed: removed) {
+            versions.append(v)
+        } else {
+            toast = "Couldn't add this step to History (is the disk full?). The chapter itself was saved."
+        }
+        historySignature = history.signature
     }
 
     func versionText(_ v: Version) -> String? {
-        historyDir.flatMap { try? String(contentsOf: $0.appendingPathComponent(v.file), encoding: .utf8) }
+        if let t = history?.text(hash: v.hash) { return t }
+        return v.file.flatMap { f in historyDir.flatMap { try? String(contentsOf: $0.appendingPathComponent(f), encoding: .utf8) } }
     }
 
     func versions(for path: String) -> [Version] { versions.filter { $0.path == path }.reversed() }
@@ -566,8 +577,6 @@ final class ProjectStore: ObservableObject {
         commit(v.path, t, kind: "restore", summary: "Restored the version from \(df.string(from: v.date))")
         toast = "Restored — the version you replaced is still in history."
     }
-
-    private func saveVersions() { store(versions, "history/index.json") }
 
     private func wordDelta(_ a: String, _ b: String) -> (Int, Int) {
         let wa = a.split(whereSeparator: { $0.isWhitespace })
@@ -921,7 +930,7 @@ final class ProjectStore: ObservableObject {
     | `rules.json` | `{ "rules": [ { id, description, find (regex), replace (template, optional), mode: auto/suggest/flag, scope (path prefix, optional), source } ] }` | Margin, Claude, the author |
     | `inbox.md` | Compact export of open items for Claude. | Margin |
     | `learning.json` | What the author strikes and changes repeatedly. | Margin |
-    | `history/` | Every version of every chapter ("steps"). `index.json` lists them. Never delete. | Margin |
+    | `history/` | Every version of every chapter ("steps"), shared with Inkwright: `history/v2/` (see its README). The old `index.json` is kept as it was. Never delete. | Margin, Inkwright |
     | `settings.json` | Voice-meter targets, chapter folder. | the author |
     | `roadmap.json` | The story roadmap: a node graph of plot events, setups and the cast. Schema below. **Claude: don't read or edit it** — write `roadmap-add.json`. | the author, Margin |
     | `roadmap-add.json` | Claude's additions to the roadmap: `{"nodes": [], "links": [], "mapped": ["<chapter path>"], "cardsDone": ["<card id>"], "chapters": {"<chapter path>": {"synopsis": "…"}}}`. Margin merges it into `roadmap.json` as proposals and empties it. | Claude |

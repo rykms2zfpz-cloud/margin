@@ -114,12 +114,12 @@ struct RuleHit: Identifiable, Hashable {
 // MARK: - History
 
 struct Version: Codable, Identifiable, Hashable {
-    var id = UUID()
+    var id = UUID().uuidString   // a String: history v2 ids also come from Inkwright and from recovered v1 files
     var path: String
     var date: Date
-    var kind: String          // baseline, edit, rule, restore, external
+    var kind: String          // baseline, edit, rule, restore, external, conflict, rename, delete, claude
     var summary: String
-    var file: String          // relative to .margin/history
+    var file: String? = nil   // history v1 only (relative to .margin/history); v2 texts are found by hash
     var hash: String
     var wordsAdded: Int = 0
     var wordsRemoved: Int = 0

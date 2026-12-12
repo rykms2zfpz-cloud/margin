@@ -227,9 +227,13 @@ extension ProjectStore {
             }.joined(separator: "\n") + "\n\n"
         }
         if !roadmap.cards.isEmpty {
-            md += "### Planned next chapters (in order — write them in this order)\n" + planCardsSorted.enumerated().map { i, c in
-                "\(i + 1). **\(c.title)**" + (c.synopsis.isEmpty ? "" : " — \(c.synopsis)") + (c.beat.map { b in " _[beat: \(beatTemplate.beats.first { $0.id == b }?.name ?? b)]_" } ?? "")
-            }.joined(separator: "\n") + "\n"
+            // Built in steps: Swift 6 gives up type-checking this as one expression.
+            let lines: [String] = planCardsSorted.enumerated().map { i, c in
+                let synopsis: String = c.synopsis.isEmpty ? "" : " — \(c.synopsis)"
+                let beat: String = c.beat.map { b in " _[beat: \(beatTemplate.beats.first { $0.id == b }?.name ?? b)]_" } ?? ""
+                return "\(i + 1). **\(c.title)**" + synopsis + beat
+            }
+            md += "### Planned next chapters (in order — write them in this order)\n" + lines.joined(separator: "\n") + "\n"
         }
         return md
     }

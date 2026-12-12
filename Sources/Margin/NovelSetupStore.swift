@@ -151,6 +151,7 @@ extension ProjectStore {
         saveSetup()
         NotificationCenter.default.post(name: .marginFlushEdits, object: nil)
         for p in Array(drafts.keys) { save(p) }
+        stopLock()
         root = nil
         setup = nil
         UserDefaults.standard.removeObject(forKey: "lastProject")

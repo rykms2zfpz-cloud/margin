@@ -140,10 +140,14 @@ extension ProjectStore {
         let recentChapters = Set(chapterPaths.suffix(recent))
         let recentEvents = evs.filter { $0.chapter.map(recentChapters.contains) ?? false }
         if !recentEvents.isEmpty {
-            md += "Recent events:\n" + recentEvents.map { e in
-                "- `\(e.id)` \(e.title)" + (e.summary.isEmpty ? "" : " — \(e.summary.count > 200 ? String(e.summary.prefix(200)) + "…" : e.summary)")
-                    + (e.states ?? []).map { " ⇒ \($0.entity).\($0.key)=\($0.value)" }.joined()
-            }.joined(separator: "\n") + "\n"
+            // Built in steps: Swift 6 gives up type-checking this as one expression.
+            let lines: [String] = recentEvents.map { e in
+                let short: String = e.summary.count > 200 ? String(e.summary.prefix(200)) + "…" : e.summary
+                let summary: String = e.summary.isEmpty ? "" : " — " + short
+                let states: String = (e.states ?? []).map { " ⇒ \($0.entity).\($0.key)=\($0.value)" }.joined()
+                return "- `\(e.id)` \(e.title)" + summary + states
+            }
+            md += "Recent events:\n" + lines.joined(separator: "\n") + "\n"
         }
         let warn = roadIssues.filter { $0.severity >= .warning }.prefix(8)
         if !warn.isEmpty { md += "Continuity warnings: " + warn.map(\.text).joined(separator: " | ") + "\n" }

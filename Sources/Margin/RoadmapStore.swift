@@ -196,8 +196,8 @@ extension ProjectStore {
 
     func moveRoadNode(_ id: String, to p: CGPoint, persist: Bool) {
         guard let i = roadmap.nodes.firstIndex(where: { $0.id == id }) else { return }
-        roadmap.nodes[i].x = (p.x / 10).rounded() * 10   // snap to the grid
-        roadmap.nodes[i].y = (p.y / 10).rounded() * 10
+        roadmap.nodes[i].x = (Double(p.x) / 10).rounded() * 10   // snap to the grid
+        roadmap.nodes[i].y = (Double(p.y) / 10).rounded() * 10
         if persist { store(roadmap, Self.roadmapFile) }
     }
 
